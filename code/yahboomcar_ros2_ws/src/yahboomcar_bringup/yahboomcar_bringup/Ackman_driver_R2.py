@@ -59,6 +59,13 @@ class yahboomcar_driver(Node):
 		#create subcriber
 		self.sub_cmd_vel = self.create_subscription(Twist,"cmd_vel",self.cmd_vel_callback,1)
 		self.sub_scan = self.create_subscription(LaserScan,"scan",self._on_scan, qos_profile_sensor_data)
+		# 2026-11-30 operator: in joystick mode the operator decides; do not block forward/reverse.
+		# Gate only applies when JoyState is False (autonomy). Distances are lidar ranges.
+		self.declare_parameter('gate_near', 0.22)   # below this: floor/mat noise, ignored
+		self.declare_parameter('gate_far', 0.30)    # was 0.42 (~0.27 m bumper gap) -> ~0.15 m
+		self.declare_parameter('gate_in_joy_mode', False)
+		self._joy_active = False
+		self.sub_joystate = self.create_subscription(Bool, "JoyState", self._on_joystate, 10)
 		self.sub_RGBLight = self.create_subscription(Int32,"RGBLight",self.RGBLightcallback,100)
 		self.sub_BUzzer = self.create_subscription(Bool,"Buzzer",self.Buzzercallback,100)
 
@@ -86,6 +93,11 @@ class yahboomcar_driver(Node):
 		self._rear_hits = 0
 		self._halt_beeped = False
 
+	def _on_joystate(self, msg):
+		self._joy_active = bool(msg.data)
+		self.get_logger().info('JoyState %s: obstacle gate %s' % (
+			self._joy_active, 'off (joystick)' if self._joy_active else 'on'))
+
 	def _write_reason(self, text):
 		try:
 			with open('/tmp/r2_status.txt', 'w', encoding='utf-8') as fh:
@@ -95,7 +107,8 @@ class yahboomcar_driver(Node):
 
 	def _on_scan(self, msg):
 		# Floor/mat noise is often <0.22m. Need several hits to count as a real obstacle.
-		near, far = 0.22, 0.42
+		near = float(self.get_parameter('gate_near').value)
+		far = float(self.get_parameter('gate_far').value)
 		front_half = math.radians(28.0)
 		rear_half = math.radians(40.0)
 		front = 0
@@ -145,14 +158,15 @@ class yahboomcar_driver(Node):
 		if os.path.exists('/tmp/r2_halt'):
 			self.car.set_car_motion(0.0, 0.0, 0.0)
 			if not self._halt_beeped:
-				self.car.set_beep(1)
+				self.car.set_beep(150)  # one short beep (was 1 = continuous)
 				self._halt_beeped = True
 			return
 		reason = ''
-		if vx > 0.02 and self._front_hits >= 4:
+		gate = (not self._joy_active) or bool(self.get_parameter('gate_in_joy_mode').value)
+		if gate and vx > 0.02 and self._front_hits >= 4:
 			vx = 0.0
 			reason = '앞이 가까워 전진하지 않습니다.'
-		if vx < -0.02 and self._rear_hits >= 4:
+		if gate and vx < -0.02 and self._rear_hits >= 4:
 			vx = 0.0
 			reason = '뒤가 가까워 후진하지 않습니다.'
 		self._write_reason(reason)
@@ -174,7 +188,7 @@ class yahboomcar_driver(Node):
 		if os.path.exists('/tmp/r2_halt'):
 			self.car.set_car_motion(0.0, 0.0, 0.0)
 			if not self._halt_beeped:
-				self.car.set_beep(1)
+				self.car.set_beep(150)  # one short beep (was 1 = continuous)
 				self._halt_beeped = True
 		time_stamp = Clock().now()
 		imu = Imu()

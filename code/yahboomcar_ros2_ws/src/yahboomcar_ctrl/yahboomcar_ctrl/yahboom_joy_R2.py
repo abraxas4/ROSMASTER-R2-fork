@@ -4,7 +4,6 @@
 #public lib
 import os
 import time
-import math
 import getpass
 import threading
 from time import sleep
@@ -44,11 +43,6 @@ class JoyTeleop(Node):
 		self.declare_parameter('xspeed_limit', 0.35)
 		self.declare_parameter('yspeed_limit', 0.045)
 		self.declare_parameter('angular_speed_limit', 5.0)
-		# ros2_control ackermann_steering_controller ignores linear.y: it steers from
-		# angular.z = v * tan(delta) / wheelbase. Left stick X -> bicycle steer angle.
-		self.declare_parameter('ackermann_twist', True)
-		self.declare_parameter('max_steer_rad', 0.6)
-		self.declare_parameter('wheelbase', 0.235)
 		self.xspeed_limit = self.get_parameter('xspeed_limit').get_parameter_value().double_value
 		self.yspeed_limit = self.get_parameter('yspeed_limit').get_parameter_value().double_value
 		self.angular_speed_limit = self.get_parameter('angular_speed_limit').get_parameter_value().double_value
@@ -81,16 +75,13 @@ class JoyTeleop(Node):
 			Buzzer_ctrl.data =self.Buzzer_active
 			for i in range(3): self.pub_Buzzer.publish(Buzzer_ctrl)
         #linear Gear control
-		# Old chain (1 -> 1/4, then only 1/3 / 2/3 handled) left the gear stuck at 1/4 after
-		# one press: 2026-11-30 manual lap ran 95% of the time at 0.35*0.25 = 0.0875 m/s.
-		# Cycle 1 -> 1/4 -> 1/2 -> 3/4 -> 1, edge-triggered (Joy repeats a held button).
+		# 2026-11-30: old chain got stuck at 1/4 after one press. Cycle 1/4 -> 1/2 -> 3/4 -> 1.
 		pressed = joy_data.buttons[13] == 1
 		if pressed and not getattr(self, '_gear_btn_prev', False):
 			gears = [0.25, 0.5, 0.75, 1.0]
 			i = min(range(len(gears)), key=lambda k: abs(gears[k] - self.linear_Gear))
 			self.linear_Gear = gears[(i + 1) % len(gears)]
-			self.get_logger().info(f'linear gear {self.linear_Gear:.2f} -> max '
-								   f'{self.xspeed_limit * self.linear_Gear:.3f} m/s')
+			self.get_logger().info('linear gear %.2f -> max %.3f m/s' % (self.linear_Gear, self.xspeed_limit * self.linear_Gear))
 		self._gear_btn_prev = pressed
         # angular Gear control
 		if joy_data.buttons[14] == 1:
@@ -109,10 +100,6 @@ class JoyTeleop(Node):
 		twist = Twist()
 		twist.linear.x = xlinear_speed
 		twist.linear.y = ylinear_speed
-		if self.get_parameter('ackermann_twist').value:
-			delta = self.filter_data(joy_data.axes[0]) * self.get_parameter('max_steer_rad').value
-			twist.linear.y = 0.0
-			twist.angular.z = xlinear_speed * math.tan(delta) / self.get_parameter('wheelbase').value
 		if self.Joy_active:
 			self.pub_cmdVel.publish(twist)
         
@@ -142,7 +129,7 @@ class JoyTeleop(Node):
 			elif self.angular_Gear == 1.0 / 2: self.angular_Gear = 3.0 / 4
 			elif self.angular_Gear == 3.0 / 4: self.angular_Gear = 1.0
 		xlinear_speed = self.filter_data(joy_data.axes[1]) * self.xspeed_limit * self.linear_Gear
-		ylinear_speed = self.filter_data(joy_data.axes[0]) * self.yspeed_limit
+		ylinear_speed = self.filter_data(joy_data.axes[0]) * self.yspeed_limit * self.linear_Gear
 		angular_speed = self.filter_data(joy_data.axes[3]) * self.angular_speed_limit * self.angular_Gear
 		if xlinear_speed > self.xspeed_limit: xlinear_speed = self.xspeed_limit
 		elif xlinear_speed < -self.xspeed_limit: xlinear_speed = -self.xspeed_limit
