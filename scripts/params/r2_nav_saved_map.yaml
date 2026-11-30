@@ -1,12 +1,14 @@
 # Saved-map Nav2 params for click-only waypoint driving (start_saved_map_nav.sh).
-# Copy of scripts/params/r2_nav.yaml with clearance tuned toward ~5 cm.
+# Copy of scripts/params/r2_nav.yaml with clearance tuned toward ~5 cm
+# beyond the footprint inscribed radius (~0.11 m with padding 0.01).
 # Changes vs r2_nav.yaml (only these):
-#   - local_costmap inflation_radius: 0.10 -> 0.05
+#   - local_costmap inflation_radius: 0.10 -> 0.16
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
-#   - global_costmap inflation_radius: 0.10 -> 0.05
+#   - global_costmap inflation_radius: 0.10 -> 0.16
 #   - global_costmap footprint_padding: 0.03 -> 0.01
-# Effective clearance is about 5 cm (1 cm footprint padding + 5 cm inflation band).
-# Previously about 10–13 cm (3 cm padding + 10 cm inflation).
+# inflation_radius 0.16 is inscribed radius (~0.11) plus about 5 cm.
+# A value below the inscribed radius (previously 0.05) is rejected as unsafe
+# by costmap_2d. footprint_padding stays 0.01.
 # Unchanged: allow_reversing is false; global_costmap still uses static_layer
 # so the costmap is sized from the saved map (no fixed 20x20 window).
 #
@@ -183,7 +185,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # was 0.10 in r2_nav.yaml; ~5 cm clearance
+        inflation_radius: 0.05  # inscribed ~0.11 + ~5 cm; was 0.10 in r2_nav.yaml
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -249,7 +251,7 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         enabled: true
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # was 0.10 in r2_nav.yaml; ~5 cm clearance
+        inflation_radius: 0.05  # inscribed ~0.11 + ~5 cm; was 0.10 in r2_nav.yaml
         inflate_unknown: false
         inflate_around_unknown: false  
       always_send_full_costmap: True

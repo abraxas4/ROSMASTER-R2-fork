@@ -203,32 +203,122 @@ class VoltageSource:
             also_owner=True,
         )
 
+    def _serial_handles(self, obj):
+        """Pyserial-like objects on a Rosmaster (or similar) instance."""
+        handles = []
+        for name in ('ser', '_ser', 'serial', 'usart'):
+            handle = getattr(obj, name, None)
+            if handle is not None and handle not in handles:
+                handles.append(handle)
+        return handles
+
+    def _close_serial_handle(self, handle) -> tuple[bool, str]:
+        try:
+            closer = getattr(handle, 'close', None)
+            if callable(closer):
+                closer()
+            return True, ''
+        except Exception as e:
+            return False, f'{type(e).__name__}: {e}'
+
+    def _close_own_serial_fds(self) -> list[int]:
+        """Last resort: close this process's leftover fds on the MCU port."""
+        closed: list[int] = []
+        if _soc is None:
+            return closed
+        try:
+            owners = _soc.list_serial_owners(SERIAL_DEVICE)
+        except Exception:
+            return closed
+        for o in owners:
+            if o.get('pid') != os.getpid():
+                continue
+            try:
+                fd = int(o['fd'])
+            except (TypeError, ValueError, KeyError):
+                continue
+            try:
+                os.close(fd)
+                closed.append(fd)
+                _diag('info', f'closed leftover serial fd={fd} -> {o.get("fd_target")}')
+            except OSError as e:
+                _diag('warning', f'failed to close leftover serial fd={fd}: {e}')
+        return closed
+
     def _close_car(self) -> None:
+        # Rosmaster has no close(); __del__ closes self.ser, but
+        # create_receive_threading() keeps a self reference so del is not
+        # enough and the fd stays open. Close ser explicitly; if this pid
+        # still holds the port, close leftover fds.
         car = self._car
         self._car = None
-        if car is None:
-            return
-        attrs = []
-        for name in ('close', 'ser', '_ser', 'serial', 'usart'):
-            if hasattr(car, name):
-                attrs.append(name)
-        _diag('info', f'serial close begin type={type(car).__name__} attrs={attrs} owners_before={self._owners()}')
-        try:
-            del car
-            close_ok = True
-            close_exc = ''
-        except Exception as e:
-            close_ok = False
-            close_exc = f'{type(e).__name__}: {e}'
-        # Give the receive thread a moment; then see if our pid still owns the port.
-        time.sleep(0.05)
-        owners = self._owners()
+        close_ok = True
+        close_exc = ''
         still = False
+        if car is not None:
+            attrs = [name for name in ('close', 'ser', '_ser', 'serial', 'usart')
+                     if hasattr(car, name)]
+            _diag(
+                'info',
+                f'serial close begin type={type(car).__name__} attrs={attrs} '
+                f'owners_before={self._owners()}',
+            )
+            try:
+                # Do NOT disable MCU auto-report here: the driver (Ackman_driver_R2)
+                # never re-enables it, so /vel_raw and /imu/data_raw would read 0.
+                closer = getattr(car, 'close', None)
+                if callable(closer):
+                    try:
+                        closer()
+                    except Exception as e:
+                        close_ok = False
+                        close_exc = f'{type(e).__name__}: {e}'
+                for handle in self._serial_handles(car):
+                    ok, err = self._close_serial_handle(handle)
+                    if not ok:
+                        close_ok = False
+                        if err:
+                            close_exc = (close_exc + '; ' if close_exc else '') + err
+            except Exception as e:
+                close_ok = False
+                close_exc = f'{type(e).__name__}: {e}'
+            time.sleep(0.1)
+        else:
+            held = False
+            if _soc is not None:
+                try:
+                    held = _soc.self_holds_port(_soc.list_serial_owners(SERIAL_DEVICE))
+                except Exception:
+                    held = False
+            if not held:
+                return
+            _diag(
+                'info',
+                f'serial close begin (leftover fds, car already None) '
+                f'owners_before={self._owners()}',
+            )
+
+        owners = self._owners()
         if _soc is not None:
             try:
                 still = _soc.self_holds_port(_soc.list_serial_owners(SERIAL_DEVICE))
             except Exception:
                 still = False
+        if still:
+            leftover = self._close_own_serial_fds()
+            time.sleep(0.05)
+            if _soc is not None:
+                try:
+                    still = _soc.self_holds_port(_soc.list_serial_owners(SERIAL_DEVICE))
+                except Exception:
+                    still = False
+            owners = self._owners()
+            if leftover:
+                _diag(
+                    'info',
+                    f'closed leftover serial fds={leftover} still={still} '
+                    f'owners_after={owners}',
+                )
         if close_ok and not still:
             _diag('info', f'serial close done owners_after={owners}')
         else:

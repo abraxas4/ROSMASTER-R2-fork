@@ -56,8 +56,9 @@ pkill -f '/record_mapping_bag.sh' 2>/dev/null || true
 
 # Nav2: do not use pkill -x — comm is truncated to 15 chars
 # (waypoint_follower, lifecycle_manager, behavior_server, ...).
-# bringup_launch.py default use_composition:=True runs
-# rclcpp_components/component_container_isolated as node nav2_container.
+# Kill both the composed container (use_composition:=True) and the
+# standalone node exe paths used by start_saved_map_nav.sh
+# (use_composition:=False).
 pkill -f 'nav2_bringup' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/rclcpp_components/component_container_isolated' 2>/dev/null || true
 pkill -f '__node:=nav2_container' 2>/dev/null || true
@@ -69,6 +70,8 @@ pkill -f '/opt/ros/humble/lib/nav2_map_server/map_server' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/nav2_amcl/amcl' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/nav2_lifecycle_manager/lifecycle_manager' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/nav2_behaviors/behavior_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_smoother/smoother_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_velocity_smoother/velocity_smoother' 2>/dev/null || true
 # Fallback short patterns (already used by this script).
 pkill -f 'controller_server' 2>/dev/null || true
 pkill -f 'planner_server' 2>/dev/null || true
@@ -77,6 +80,9 @@ pkill -f 'waypoint_follower' 2>/dev/null || true
 pkill -f 'lifecycle_manager' 2>/dev/null || true
 pkill -f 'map_server' 2>/dev/null || true
 pkill -f 'amcl' 2>/dev/null || true
+pkill -f 'behavior_server' 2>/dev/null || true
+pkill -f 'smoother_server' 2>/dev/null || true
+pkill -f 'velocity_smoother' 2>/dev/null || true
 
 # Stop motors and silence board beeper.
 python3 - <<'PY' 2>/dev/null || true

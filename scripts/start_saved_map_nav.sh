@@ -112,9 +112,6 @@ set +u
 source "$SCRIPT_DIR/native_ros_setup.bash"
 set -u
 
-touch /tmp/r2_serial_for_driver
-sleep 0.4
-
 wait_for_topic() {
   local topic="$1"
   local timeout="$2"
@@ -141,8 +138,11 @@ wait_for_lifecycle_active() {
       echo "  ${node}: active"
       return 0
     fi
-    if grep -q 'Managed nodes are active' "${NAV2_LOG}" 2>/dev/null; then
-      echo "  ${node}: active (nav2 log)"
+    # Per-node fallback. Do not treat localization's "Managed nodes are
+    # active" as success for /bt_navigator (navigation activates later).
+    node_short="${node#/}"
+    if grep -q "Server ${node_short} connected with bond" "${NAV2_LOG}" 2>/dev/null; then
+      echo "  ${node}: active (nav2 bond log)"
       return 0
     fi
     if grep -q 'Failed to bring up all requested nodes' "${NAV2_LOG}" 2>/dev/null; then
@@ -154,6 +154,146 @@ wait_for_lifecycle_active() {
   done
   echo "오류: ${node} 가 ${timeout}초 안에 켜지지 않았습니다 (state=${state:-unknown})"
   return 1
+}
+
+# Wait until /dev/myserial (and its resolved ttyUSB*) is not held by
+# any process. The driver is not started yet, so any holder is foreign
+# (typically battery_osd). Touch the flag first so battery_osd starts
+# releasing the port.
+wait_for_serial_handoff() {
+  local timeout="${1:-10}"
+  echo "시리얼 양도 대기: /dev/myserial 을 다른 프로세스가 놓는지 최대 ${timeout}초 확인합니다."
+  touch /tmp/r2_serial_for_driver
+  python3 - "$SCRIPT_DIR" "${timeout}" <<'PY'
+import sys
+import time
+
+script_dir = sys.argv[1]
+timeout = float(sys.argv[2])
+sys.path.insert(0, script_dir)
+import serial_owner_check as soc
+
+device = soc.DEVICE_DEFAULT
+deadline = time.monotonic() + timeout
+last = None
+while True:
+    owners = soc.list_serial_owners(device)
+    if not owners:
+        desc = "none"
+    else:
+        desc = ", ".join(
+            f"{o['pid']}:{o['comm']}(fd={o['fd']}->{o.get('fd_target', '')})"
+            for o in owners
+        )
+    if desc != last:
+        print(f"  시리얼 점유: {desc}", flush=True)
+        last = desc
+    if not owners:
+        print("  시리얼 포트가 비었습니다. 드라이버를 시작합니다.", flush=True)
+        sys.exit(0)
+    if time.monotonic() >= deadline:
+        print(
+            f"오류: {timeout:.0f}초 안에 /dev/myserial 을 다른 프로세스가 놓지 않았습니다.",
+            file=sys.stderr,
+        )
+        print(f"  점유 중인 프로세스: {desc}", file=sys.stderr)
+        print(
+            "  battery_osd가 포트를 안 놓은 상태이면 드라이버를 시작하지 않습니다.",
+            file=sys.stderr,
+        )
+        print(
+            f"  확인: python3 {script_dir}/serial_owner_check.py {device}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    time.sleep(0.25)
+PY
+}
+
+start_rviz_if_requested() {
+  export DISPLAY="${DISPLAY:-:0}"
+  export XAUTHORITY="${XAUTHORITY:-/run/user/1000/gdm/Xauthority}"
+  if [[ "${START_RVIZ}" -ne 1 ]]; then
+    echo "RViz는 --rviz 없이 시작하지 않았습니다. 같은 ROS_DOMAIN_ID=${ROS_DOMAIN_ID} 에서:"
+    echo "  DISPLAY=${DISPLAY} rviz2 -d ${RVIZ_CONFIG}"
+    return 0
+  fi
+  if [[ -n "${RVIZ_PID}" ]] && kill -0 "${RVIZ_PID}" 2>/dev/null; then
+    return 0
+  fi
+  if [[ ! -f "${RVIZ_CONFIG}" ]]; then
+    echo "WARN: RViz 설정이 없습니다: ${RVIZ_CONFIG}"
+    return 0
+  fi
+  echo "RViz: ${RVIZ_CONFIG} (DISPLAY=${DISPLAY})"
+  rviz2 -d "${RVIZ_CONFIG}" >/dev/null 2>&1 &
+  RVIZ_PID=$!
+  sleep 1
+  if ! kill -0 "${RVIZ_PID}" 2>/dev/null; then
+    echo "WARN: rviz2가 바로 종료되었습니다."
+  fi
+}
+
+# Block until AMCL has an initial pose. No timeout — the user must click
+# 2D Pose Estimate in RViz (or /initialpose is published another way).
+# Success: map->odom TF, a /amcl_pose message, or a /initialpose message.
+wait_for_initial_pose() {
+  echo "[대기] RViz에서 2D Pose Estimate로 로봇 위치/방향을 찍으세요"
+  python3 - <<'PY'
+import sys
+import time
+
+import rclpy
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from tf2_ros import Buffer, TransformListener
+
+rclpy.init()
+node = Node("saved_map_nav_wait_initial_pose")
+buf = Buffer()
+_listener = TransformListener(buf, node)
+got = {"ok": False, "why": ""}
+
+
+def _on_msg(_msg, why: str) -> None:
+    got["ok"] = True
+    got["why"] = why
+
+
+qos = QoSProfile(
+    depth=10,
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.VOLATILE,
+    history=HistoryPolicy.KEEP_LAST,
+)
+node.create_subscription(
+    PoseWithCovarianceStamped, "/initialpose",
+    lambda m: _on_msg(m, "/initialpose"), qos)
+node.create_subscription(
+    PoseWithCovarianceStamped, "/amcl_pose",
+    lambda m: _on_msg(m, "/amcl_pose"), qos)
+
+last = time.monotonic()
+while rclpy.ok() and not got["ok"]:
+    rclpy.spin_once(node, timeout_sec=0.25)
+    try:
+        if buf.can_transform("map", "odom", rclpy.time.Time()):
+            got["ok"] = True
+            got["why"] = "tf map->odom"
+            break
+    except Exception:
+        pass
+    now = time.monotonic()
+    if now - last >= 30.0:
+        print("[대기] RViz에서 2D Pose Estimate로 로봇 위치/방향을 찍으세요", flush=True)
+        last = now
+
+print(f"초기 자세 확인: {got['why']}", flush=True)
+node.destroy_node()
+rclpy.shutdown()
+sys.exit(0)
+PY
 }
 
 LOC_PID=""
@@ -177,6 +317,9 @@ trap cleanup EXIT INT TERM
 echo "[1/4] Lidar + odom (${MAP_LABEL})..."
 echo "  맵: ${MAP_YAML}"
 echo "  파라미터: ${NAV_PARAMS}"
+if ! wait_for_serial_handoff 10; then
+  exit 1
+fi
 # 드라이버·라이다를 켭니다. 조이스틱이 잡혀 있으면 로봇이 움직일 수 있습니다.
 ros2 launch "$SCRIPT_DIR/launch/patrol_managed.launch.py" > "${LOC_LOG}" 2>&1 &
 LOC_PID=$!
@@ -193,12 +336,16 @@ fi
 
 echo "[2/4] Nav2 + AMCL frozen map (${MAP_YAML})..."
 # 목표는 보내지 않습니다. RViz에서 클릭하기 전에는 주행하지 않습니다.
+# use_composition:=False: standalone nodes. Default True loads
+# localization + navigation into one container in parallel and can
+# time out load_node when the driver stack is also starting.
 ros2 launch nav2_bringup bringup_launch.py \
   map:="${MAP_YAML}" \
   params_file:="${NAV_PARAMS}" \
-  use_sim_time:=false > "${NAV2_LOG}" 2>&1 &
+  use_sim_time:=false \
+  use_composition:=False > "${NAV2_LOG}" 2>&1 &
 NAV_PID=$!
-echo "Waiting for map_server + AMCL + Nav2 (up to 120s)..."
+echo "Waiting for map_server + AMCL (up to 120s)..."
 if ! wait_for_lifecycle_active /map_server 120; then
   tail -20 "${NAV2_LOG}" 2>/dev/null || true
   exit 1
@@ -207,19 +354,39 @@ if ! wait_for_lifecycle_active /amcl 60; then
   tail -20 "${NAV2_LOG}" 2>/dev/null || true
   exit 1
 fi
-if ! wait_for_lifecycle_active /bt_navigator 60; then
-  tail -20 "${NAV2_LOG}" 2>/dev/null || true
-  exit 1
-fi
+
+# RViz first so the user can set 2D Pose Estimate. planner_server /
+# bt_navigator stay inactive until map->odom exists.
+start_rviz_if_requested
 
 if [[ "${PUBLISH_INITIAL_POSE}" -eq 1 ]]; then
   echo "[2b/4] AMCL 초기 자세를 맵 원점에 넣습니다 (매핑을 시작했던 자리에 로봇을 두세요)."
   if ! python3 "$SCRIPT_DIR/publish_initial_pose.py"; then
     echo "WARN: initial pose publish failed — set 2D Pose Estimate in RViz"
+    wait_for_initial_pose
+  else
+    sleep 2
   fi
-  sleep 2
 else
-  echo "[2b/4] 초기 자세는 넣지 않았습니다. RViz에서 2D Pose Estimate로 현재 위치를 찍어 주세요."
+  wait_for_initial_pose
+fi
+
+echo "Waiting for planner + controller + bt_navigator + waypoint_follower..."
+if ! wait_for_lifecycle_active /controller_server 60; then
+  tail -20 "${NAV2_LOG}" 2>/dev/null || true
+  exit 1
+fi
+if ! wait_for_lifecycle_active /planner_server 120; then
+  tail -20 "${NAV2_LOG}" 2>/dev/null || true
+  exit 1
+fi
+if ! wait_for_lifecycle_active /bt_navigator 60; then
+  tail -20 "${NAV2_LOG}" 2>/dev/null || true
+  exit 1
+fi
+if ! wait_for_lifecycle_active /waypoint_follower 60; then
+  tail -20 "${NAV2_LOG}" 2>/dev/null || true
+  exit 1
 fi
 
 echo "[3/4] 녹화 시작 (주행 전에 확인)..."
@@ -266,24 +433,21 @@ echo "녹화 확인: ${BAG_DIR}"
 echo "  상태 파일: ${RECORD_STATE}"
 
 if [[ "${START_RVIZ}" -eq 1 ]]; then
-  if [[ ! -f "${RVIZ_CONFIG}" ]]; then
-    echo "WARN: RViz 설정이 없습니다: ${RVIZ_CONFIG}"
+  if [[ -n "${RVIZ_PID}" ]] && kill -0 "${RVIZ_PID}" 2>/dev/null; then
+    echo "[4/4] RViz는 이미 실행 중입니다 (pid ${RVIZ_PID})."
   else
-    echo "[4/4] RViz: ${RVIZ_CONFIG}"
-    rviz2 -d "${RVIZ_CONFIG}" >/dev/null 2>&1 &
-    RVIZ_PID=$!
+    echo "[4/4] RViz가 없습니다. 다시 시작합니다."
+    start_rviz_if_requested
   fi
 else
-  echo "[4/4] RViz는 시작하지 않았습니다. 같은 ROS_DOMAIN_ID=${ROS_DOMAIN_ID} 에서 예를 들어:"
-  echo "  rviz2 -d ${RVIZ_CONFIG}"
-  echo "  또는: ros2 launch yahboomcar_nav display_nav_launch.py"
+  echo "[4/4] RViz는 --rviz 없이 시작하지 않았습니다."
 fi
 
 echo ""
 echo "=============================================="
 echo "  준비됨. 맵: ${MAP_YAML}"
 echo "  녹화: ${BAG_DIR}"
-echo "  RViz에서 2D Pose Estimate로 자세를 맞춘 뒤"
+echo "  초기 자세는 확인했습니다."
 echo "  Navigation 2 패널 / Nav2 Goal 로 waypoint를 찍으면"
 echo "  로봇이 움직입니다."
 echo "  자동 순찰은 켜져 있지 않습니다."
