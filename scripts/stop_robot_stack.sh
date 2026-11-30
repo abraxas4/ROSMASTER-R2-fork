@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "Stopping robot ROS stack..."
 
-if pgrep -x cartographer_node >/dev/null 2>&1; then
+if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
   echo "Cartographer is running — saving map before stop..."
   bash "$SCRIPT_DIR/save_cartographer_map.sh" || echo "WARN: map save failed; continuing stop"
 fi
@@ -22,7 +22,7 @@ pkill -f 'yahboomcar_bringup/Ackman_driver' 2>/dev/null || true
 pkill -f 'yahboomcar_bringup/Mcnamu_driver' 2>/dev/null || true
 pkill -f 'yahboomcar_ctrl/yahboom_joy' 2>/dev/null || true
 pkill -x joy_node 2>/dev/null || true
-pkill -x imu_filter_madgwick_node 2>/dev/null || true
+pkill -f 'imu_filter_madgwick/imu_filter_madgwick_node' 2>/dev/null || true  # -x fails: comm truncated to 15 chars
 pkill -f 'base_node_R2' 2>/dev/null || true
 pkill -f 'robot_state_publisher' 2>/dev/null || true
 pkill -f 'joint_state_publisher' 2>/dev/null || true
@@ -40,10 +40,10 @@ pkill -x cartographer_node 2>/dev/null || true
 pkill -x cartographer_occupancy_grid_node 2>/dev/null || true
 pkill -f 'cartographer_ros/cartographer_node' 2>/dev/null || true
 pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
-pkill -f 'scripts/mapping_speed_guard.py' 2>/dev/null || true
-pkill -f 'scripts/tf_to_odom.py' 2>/dev/null || true
-pkill -f 'scripts/slip_stop.py' 2>/dev/null || true
-pkill -f 'scripts/log_ackermann_calib.py' 2>/dev/null || true
+pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
+pkill -f '/tf_to_odom.py' 2>/dev/null || true
+pkill -f '/slip_stop.py' 2>/dev/null || true
+pkill -f '/log_ackermann_calib.py' 2>/dev/null || true
 pkill -f 'nav2_bringup' 2>/dev/null || true
 pkill -f 'controller_server' 2>/dev/null || true
 pkill -f 'planner_server' 2>/dev/null || true

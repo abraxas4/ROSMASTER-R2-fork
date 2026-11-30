@@ -94,12 +94,20 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': use_sim_time,
-            'slip_threshold_linear': 0.10,
-            'slip_threshold_angular': 0.15,
-            'slip_duration_limit': 3.0,
-            'check_rate': 10.0,
-            'odom_topic': '/odom',
-            'wheel_odom_topic': '/odom'
+            # rule: at most ~10 cm of wheel travel while slipping, then stop and
+            # mark a virtual wall on /slip_obstacles (both costmaps observe it)
+            'wheel_odom_topic': '/odom',
+            'scan_topic': '/scan',
+            'pose_topic': '/pose',
+            'slip_travel_limit': 0.08,
+            'slip_ratio': 0.30,
+            'confirm_ratio': 0.50,
+            'laser_yaw': 0.0,
+            'front_edge': 0.19,
+            'rear_edge': -0.16,
+            'half_width': 0.10,
+            'mark_gap': 0.05,
+            'mark_lifetime_s': 0.0,
         }]
     )
     
@@ -129,8 +137,11 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'path_buffer_duration': 5.0,
-            'reverse_distance': 0.50,
-            'reverse_speed': 0.15
+            # short escape steps (reverse only for escape)
+            'reverse_distance': 0.15,
+            'reverse_speed': 0.08,
+            'forward_distance': 0.15,
+            'forward_speed': 0.08
         }]
     )
     
