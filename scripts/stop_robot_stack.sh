@@ -44,7 +44,32 @@ pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
 pkill -f '/tf_to_odom.py' 2>/dev/null || true
 pkill -f '/slip_stop.py' 2>/dev/null || true
 pkill -f '/log_ackermann_calib.py' 2>/dev/null || true
+# Stop mapping bag first so metadata.yaml is written (record_mapping_bag.sh: kill -TERM <pid>).
+RECORD_STATE="${BAG_ROOT:-/data/bags}/.recording"
+if [[ -f "${RECORD_STATE}" ]]; then
+  rec_pid="$(awk -F= '/^pid=/{print $2}' "${RECORD_STATE}" | tail -1 || true)"
+  if [[ -n "${rec_pid}" ]]; then
+    kill -TERM "${rec_pid}" 2>/dev/null || true
+  fi
+fi
+pkill -f '/record_mapping_bag.sh' 2>/dev/null || true
+
+# Nav2: do not use pkill -x — comm is truncated to 15 chars
+# (waypoint_follower, lifecycle_manager, behavior_server, ...).
+# bringup_launch.py default use_composition:=True runs
+# rclcpp_components/component_container_isolated as node nav2_container.
 pkill -f 'nav2_bringup' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/rclcpp_components/component_container_isolated' 2>/dev/null || true
+pkill -f '__node:=nav2_container' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_controller/controller_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_planner/planner_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_bt_navigator/bt_navigator' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_waypoint_follower/waypoint_follower' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_map_server/map_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_amcl/amcl' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_lifecycle_manager/lifecycle_manager' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_behaviors/behavior_server' 2>/dev/null || true
+# Fallback short patterns (already used by this script).
 pkill -f 'controller_server' 2>/dev/null || true
 pkill -f 'planner_server' 2>/dev/null || true
 pkill -f 'bt_navigator' 2>/dev/null || true

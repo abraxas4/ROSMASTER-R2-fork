@@ -65,6 +65,22 @@ source install/setup.bash
 - USB 장치 경로(/dev/...) 는 실제 연결된 장치에 따라 수정하세요.
 - Orin 모델에 따라 user 이름이 `jetson` 또는 `orin` 일 수 있습니다. 필요시 경로를 수정하세요.
 
+## 저장된 맵에서 RViz 클릭 주행
+
+자동 순찰 없이, 저장된 Cartographer 맵(yaml/pgm) + AMCL + Nav2만 띄우고 RViz에서 waypoint를 찍어 이동합니다.
+
+```bash
+bash scripts/start_saved_map_nav.sh --rviz
+# 필요하면 맵 원점에 초기 자세를 넣을 때: --publish-initial-pose
+# 맵 지정: bash scripts/start_saved_map_nav.sh --rviz /path/to/map.yaml
+# 중지: Ctrl-C 또는 bash scripts/stop_robot_stack.sh
+```
+
+- 기본 맵은 `~/maps/registry.json`의 active 항목, 없으면 `~/maps/cartographer/20261130_091200.yaml`
+- Nav2 파라미터는 `scripts/params/r2_nav_saved_map.yaml` (`r2_nav.yaml` 복사, 여유 간격 약 5 cm)
+- `geofence_patrol.py`와 `patrol_waypoint_generator`는 시작하지 않음. RViz에서 Nav2 Goal / waypoint를 찍으면 로봇이 움직임
+- 주행 전에 `record_mapping_bag.sh`로 녹화가 시작된 것을 확인함
+
 ## 맵 녹화와 PC 반출
 
 맵을 만들며 돌아다닐 때 카메라·라이다·명령 속도를 같이 남기는 스크립트임. 모터를 움직이지도, Nav2 목표를 보내지도 않음.
