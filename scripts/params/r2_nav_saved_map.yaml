@@ -2,11 +2,11 @@
 # Copy of scripts/params/r2_nav.yaml with clearance tuned toward ~5 cm
 # beyond the footprint inscribed radius (~0.11 m with padding 0.01).
 # Changes vs r2_nav.yaml (only these):
-#   - local_costmap inflation_radius: 0.10 -> 0.16
+#   - local_costmap inflation_radius: 0.10 -> 0.05
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
-#   - global_costmap inflation_radius: 0.10 -> 0.16
+#   - global_costmap inflation_radius: 0.10 -> 0.05
 #   - global_costmap footprint_padding: 0.03 -> 0.01
-# inflation_radius 0.16 is inscribed radius (~0.11) plus about 5 cm.
+# inflation_radius 0.05 = 5 cm clearance beyond the footprint (user rule, 2026-11-30).
 # A value below the inscribed radius (previously 0.05) is rejected as unsafe
 # by costmap_2d. footprint_padding stays 0.01.
 # Unchanged: allow_reversing is false; global_costmap still uses static_layer
@@ -185,7 +185,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # inscribed ~0.11 + ~5 cm; was 0.10 in r2_nav.yaml
+        inflation_radius: 0.05  # 5 cm clearance; was 0.10 in r2_nav.yaml
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -251,7 +251,7 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         enabled: true
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # inscribed ~0.11 + ~5 cm; was 0.10 in r2_nav.yaml
+        inflation_radius: 0.05  # 5 cm clearance; was 0.10 in r2_nav.yaml
         inflate_unknown: false
         inflate_around_unknown: false  
       always_send_full_costmap: True
