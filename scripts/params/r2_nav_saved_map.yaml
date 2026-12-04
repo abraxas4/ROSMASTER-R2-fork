@@ -1,14 +1,11 @@
 # Saved-map Nav2 params for click-only waypoint driving (start_saved_map_nav.sh).
-# Copy of scripts/params/r2_nav.yaml with clearance tuned toward ~5 cm
-# beyond the footprint inscribed radius (~0.11 m with padding 0.01).
-# Changes vs r2_nav.yaml (only these):
-#   - local_costmap inflation_radius: 0.10 -> 0.05
+# Copy of scripts/params/r2_nav.yaml with these differences:
+#   - local and global inflation_radius: 0.35 (was 0.10 in r2_nav.yaml).
+#     Paths stay ~0.35 m from walls; chosen from the 2026-12-04 planner sweep.
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
-#   - global_costmap inflation_radius: 0.10 -> 0.05
 #   - global_costmap footprint_padding: 0.03 -> 0.01
-# inflation_radius 0.05 = 5 cm clearance beyond the footprint (user rule, 2026-11-30).
-# A value below the inscribed radius (previously 0.05) is rejected as unsafe
-# by costmap_2d. footprint_padding stays 0.01.
+# inflation_radius must be at least the inscribed radius (~0.11 m with padding 0.01);
+# costmap_2d treats a smaller value as unsafe.
 # Unchanged: allow_reversing is false; global_costmap still uses static_layer
 # so the costmap is sized from the saved map (no fixed 20x20 window).
 #
@@ -67,6 +64,9 @@ bt_navigator:
     global_frame: map
     robot_base_frame: base_footprint
     odom_topic: /odom
+    # 2026-11-30: SmacHybrid replans take up to ~1 s on Orin Nano; the 20 ms default
+    # ack timeout aborted goals mid-drive ("Timed out ... compute_path_to_pose").
+    default_server_timeout: 3000
     default_nav_to_pose_bt_xml: "/home/jetson/ROSMASTER-R2-fork/scripts/params/navigate_to_pose.xml"
     default_nav_through_poses_bt_xml: "/home/jetson/ROSMASTER-R2-fork/scripts/params/navigate_through_poses.xml"
     plugin_lib_names:
@@ -148,7 +148,7 @@ controller_server:
       min_approach_linear_velocity: 0.05
       approach_velocity_scaling_dist: 0.5
       use_collision_detection: true
-      max_allowed_time_to_collision_up_to_carrot: 1.0
+      max_allowed_time_to_collision_up_to_carrot: 0.3
       use_regulated_linear_velocity_scaling: true
       use_cost_regulated_linear_velocity_scaling: false
       regulated_linear_scaling_min_radius: 0.70
@@ -185,7 +185,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # 5 cm clearance; was 0.10 in r2_nav.yaml
+        inflation_radius: 0.35  # ~0.35 m from walls; 2026-12-04 planner sweep (was 0.10 in r2_nav.yaml)
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -193,7 +193,7 @@ local_costmap:
         scan:
           topic: /scan
           max_obstacle_height: 2.0
-          obstacle_min_range: 0.08
+          obstacle_min_range: 0.20
           obstacle_max_range: 3.0
           raytrace_max_range: 4.0
           clearing: True
@@ -215,7 +215,7 @@ global_costmap:
   global_costmap:
     ros__parameters:
       use_sim_time: False
-      footprint_padding: 0.01  # was 0.03 in r2_nav.yaml; ~5 cm clearance
+      footprint_padding: 0.01  # was 0.03 in r2_nav.yaml
       update_frequency: 1.0
       publish_frequency: 1.0
       global_frame: map
@@ -233,7 +233,7 @@ global_costmap:
         scan:
           topic: /scan
           obstacle_range: 3.0
-          obstacle_min_range: 0.08
+          obstacle_min_range: 0.20
           raytrace_range: 4.0
           max_obstacle_height: 1.0
           min_obstacle_height: 0.0
@@ -251,7 +251,7 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         enabled: true
         cost_scaling_factor: 3.0
-        inflation_radius: 0.05  # 5 cm clearance; was 0.10 in r2_nav.yaml
+        inflation_radius: 0.35  # ~0.35 m from walls; 2026-12-04 planner sweep (was 0.10 in r2_nav.yaml)
         inflate_unknown: false
         inflate_around_unknown: false  
       always_send_full_costmap: True
