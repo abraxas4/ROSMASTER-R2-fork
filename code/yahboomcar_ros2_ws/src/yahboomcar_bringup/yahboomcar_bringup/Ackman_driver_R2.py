@@ -26,6 +26,309 @@ car_type_dic={
     'X3':1,
     'NONE':-1
 }
+# ---------------------------------------------------------------------------
+# DRV diagnostic log (added 2026-12-02). LOG ONLY: nothing in this block changes
+# what is sent to the board. Every helper catches its own errors so a logging
+# problem cannot stop the driver. Output file: env R2_DRV_LOG, else
+# /home/jetson/r2_exports/nav_logs/driver_cmd_20261202.log  (grep DRV).
+# Lines that matter are also copied to the ROS log (launch log).
+# ---------------------------------------------------------------------------
+import datetime as _drv_dt
+import time as _drv_time
+
+_DRV_KST = _drv_dt.timezone(_drv_dt.timedelta(hours=9))
+_DRV_PATH = os.environ.get('R2_DRV_LOG', '/home/jetson/r2_exports/nav_logs/driver_cmd_20261202.log')
+
+
+def _drv_fmt(v):
+    if isinstance(v, float):
+        return '%.4f' % v
+    return str(v)
+
+
+def _drv_s16(lo, hi):
+    v = (int(lo) & 0xff) | ((int(hi) & 0xff) << 8)
+    return v - 65536 if v >= 32768 else v
+
+
+class _DrvLog(object):
+    def __init__(self):
+        self.fh = None
+        self.next_open = 0.0
+        self.logger = None
+        self.wrapped = False
+        self.cb_n = 0
+        self.cb_nonzero_n = 0
+        self.last_cb_mono = None
+        self.prev_sig = None
+        self.last_sample = 0.0
+        self.in_cb = False
+        self.sampled = False
+        self.force = False
+        self.sig_changed = False
+        self.t0 = 0.0
+        self.ctx = {}
+        self.stages = []
+        self.motion_frames = 0
+        self.mf_before = 0
+        self.last_motion = 'none yet'
+        self.scan_n = 0
+        self.last_scan = None
+        self.last_hb = 0.0
+        self.last_idle_hb = 0.0
+        self.last_timer_halt = 0.0
+        self.last_timer_write = 0.0
+        self.pending = ''
+
+    def now(self):
+        return _drv_dt.datetime.now(_DRV_KST).strftime('%Y-%m-%d %H:%M:%S.%f')[:-3] + ' KST'
+
+    def line(self, text, ros=False):
+        try:
+            s = 'DRV %s %s' % (self.now(), text)
+            mono = _drv_time.monotonic()
+            if self.fh is None and mono >= self.next_open:
+                try:
+                    self.fh = open(_DRV_PATH, 'a', buffering=1, encoding='utf-8')
+                except Exception:
+                    self.next_open = mono + 10.0
+            if self.fh is not None:
+                self.fh.write(s + '\n')
+            if ros and self.logger is not None:
+                self.logger.info(s)
+        except Exception:
+            pass
+
+    # ---- /cmd_vel callback entry / exit -------------------------------------
+    def begin(self, msg):
+        self.in_cb = True
+        self.sampled = False
+        self.force = False
+        self.sig_changed = False
+        self.stages = ['entry']
+        self.ctx = {}
+        try:
+            mono = _drv_time.monotonic()
+            lx = float(msg.linear.x)
+            ly = float(msg.linear.y)
+            az = float(msg.angular.z)
+            nz = abs(lx) > 1e-6 or abs(ly) > 1e-6 or abs(az) > 1e-6
+            self.cb_n += 1
+            if nz:
+                self.cb_nonzero_n += 1
+            sig = (nz, lx > 1e-6, lx < -1e-6, abs(az) > 1e-6, abs(ly) > 1e-6)
+            gap = None if self.last_cb_mono is None else mono - self.last_cb_mono
+            self.sig_changed = (sig != self.prev_sig)
+            self.sampled = self.sig_changed or (mono - self.last_sample >= 1.0) or (gap is not None and gap > 1.0)
+            self.prev_sig = sig
+            self.last_cb_mono = mono
+            self.mf_before = self.motion_frames
+            self.t0 = mono
+            if self.sampled:
+                self.last_sample = mono
+                self.line('cb_enter n=%d nonzero_n=%d lx=%.4f ly=%.4f az=%.4f gap_since_prev_cb=%s '
+                          'msg_stamp=n/a(Twist has no header) source=unknown(/cmd_vel has several publishers) '
+                          'sig_changed=%s' % (self.cb_n, self.cb_nonzero_n, lx, ly, az,
+                                              ('%.3fs' % gap) if gap is not None else 'first', self.sig_changed),
+                          ros=self.sig_changed)
+        except Exception as e:
+            self.force = True
+            self.line('cb_enter_log_error %r msg_type=%s' % (e, type(msg).__name__))
+
+    def mark(self, stage, force=False, **kv):
+        try:
+            self.stages.append(stage)
+            if force:
+                self.force = True
+            for k, v in kv.items():
+                self.ctx[k] = _drv_fmt(v)
+        except Exception:
+            pass
+
+    def end(self, exc=None):
+        try:
+            self.in_cb = False
+            if exc is not None:
+                self.force = True
+            if self.sampled or self.force:
+                took = (_drv_time.monotonic() - self.t0) * 1000.0
+                parts = ' '.join('%s=%s' % (k, v) for k, v in self.ctx.items())
+                self.line('cb_summary n=%d reached=%s took_ms=%.1f exc=%s %s' % (
+                    self.cb_n, '>'.join(self.stages), took,
+                    ('%r' % (exc,)) if exc is not None else 'none', parts),
+                    ros=(self.force or self.sig_changed))
+        except Exception:
+            pass
+
+    # ---- gate / write helpers (values only) ---------------------------------
+    def gate_info(self, node, gate, vx):
+        try:
+            fh = node._front_hits
+            rh = node._rear_hits
+            age = None if self.last_scan is None else _drv_time.monotonic() - self.last_scan
+            self.mark('gate',
+                      joy_active=node._joy_active,
+                      gate_in_joy_mode_param=node.get_parameter('gate_in_joy_mode').value,
+                      gate=gate, gate_vx=vx, front_hits=fh, rear_hits=rh,
+                      front_block_cond=(gate and vx > 0.02 and fh >= 4),
+                      rear_block_cond=(gate and vx < -0.02 and rh >= 4),
+                      gate_near=node.get_parameter('gate_near').value,
+                      gate_far=node.get_parameter('gate_far').value,
+                      scans_seen=self.scan_n,
+                      last_scan_age_s=('%.2f' % age) if age is not None else 'never')
+        except Exception as e:
+            self.mark('gate', force=True, gate_info_error=repr(e))
+
+    def pre_motion(self, vx, vy):
+        try:
+            self.mark('write_call', cmd_vx=vx, cmd_vy=vy, cmd_vz=0.0,
+                      vx_int_mm=int(vx * 1000), vy_int=int(vy * 1000), vz_int_mm=0)
+        except Exception as e:
+            self.mark('write_call', force=True, pre_motion_error=repr(e), cmd_vx=vx, cmd_vy=vy)
+
+    def after_write(self, car):
+        try:
+            sent = self.motion_frames - self.mf_before
+            ser = getattr(car, 'ser', None)
+            try:
+                info = 'ser_open=%s out_waiting=%s' % (ser.is_open, ser.out_waiting)
+            except Exception as e:
+                info = 'ser_info_error=%r' % (e,)
+            if not self.wrapped:
+                self.mark('write_return', serial_wrap='not_installed_so_frames_not_counted', serial=info)
+            elif sent == 0:
+                self.mark('write_return', force=True, motion_frames_this_call=0, serial=info,
+                          WARNING='set_car_motion returned but no motion frame went through ser.write '
+                                  '(library catches its own exceptions and only prints ---set_car_motion error!---)')
+            else:
+                self.mark('write_return', motion_frames_this_call=sent, serial=info)
+        except Exception:
+            pass
+
+    # ---- serial write wrapper (pass-through; re-raises everything) -----------
+    def wrap_serial(self, ser):
+        orig = ser.write
+        drv = self
+
+        def _drv_write(*a, **k):
+            t0 = _drv_time.monotonic()
+            drv.pre_write(a)
+            try:
+                r = orig(*a, **k)
+            except BaseException as e:
+                drv.post_write(a, None, e, t0)
+                raise
+            drv.post_write(a, r, None, t0)
+            return r
+
+        ser.write = _drv_write
+        self.wrapped = True
+
+    def _frame(self, a):
+        seq = list(a[0]) if a else []
+        func = seq[3] if len(seq) > 3 else None
+        return seq, func
+
+    def pre_write(self, a):
+        try:
+            seq, func = self._frame(a)
+            if func == 0x12 and len(seq) >= 11:
+                dec = 'vx_mm=%d vy_units=%d vz_mm=%d' % (_drv_s16(seq[5], seq[6]), _drv_s16(seq[7], seq[8]),
+                                                          _drv_s16(seq[9], seq[10]))
+                self.pending = 'frame=[%s] decoded(%s) len=%d' % (' '.join('%02x' % (int(b) & 0xff) for b in seq), dec, len(seq))
+                if self.in_cb and (self.sampled or self.force):
+                    self.line('ser_write_pre %s (about to call ser.write)' % self.pending)
+        except Exception:
+            pass
+
+    def post_write(self, a, ret, exc, t0):
+        try:
+            seq, func = self._frame(a)
+            took = (_drv_time.monotonic() - t0) * 1000.0
+            if func == 0x12 and len(seq) >= 11:
+                self.motion_frames += 1
+                res = 'returned=%s exc=%s took_ms=%.2f' % (ret, ('%r' % (exc,)) if exc is not None else 'none', took)
+                self.last_motion = '%s %s' % (self.now(), self.pending if hasattr(self, 'pending') else '')
+                if self.in_cb:
+                    self.mark('ser_write', force=(exc is not None), ser_write_result=res)
+                    if exc is not None:
+                        self.line('ser_write_FAILED %s %s' % (self.pending, res), ros=True)
+                else:
+                    mono = _drv_time.monotonic()
+                    if exc is not None or mono - self.last_timer_write >= 1.0:
+                        self.last_timer_write = mono
+                        self.line('ser_write_timer_path %s %s (written from pub_data timer, not from /cmd_vel callback)'
+                                  % (self.pending, res), ros=True)
+            elif exc is not None:
+                self.line('ser_write_other_FAILED func=%s len=%d exc=%r' % (func, len(seq), exc), ros=True)
+        except Exception:
+            pass
+
+    # ---- other sites ----------------------------------------------------------
+    def note_scan(self):
+        try:
+            self.scan_n += 1
+            self.last_scan = _drv_time.monotonic()
+        except Exception:
+            pass
+
+    def timer_halt(self):
+        try:
+            mono = _drv_time.monotonic()
+            if mono - self.last_timer_halt >= 1.0:
+                self.last_timer_halt = mono
+                self.line('timer_halt /tmp/r2_halt exists: pub_data timer sends zero motion (set_car_motion(0,0,0))', ros=True)
+        except Exception:
+            pass
+
+    def status_ok(self, text):
+        try:
+            st = os.stat('/tmp/r2_status.txt')
+            self.mark('status_write', status_write='ok', status_text=repr(text), status_size_after=st.st_size,
+                      status_mtime=_drv_dt.datetime.fromtimestamp(st.st_mtime, _DRV_KST).strftime('%H:%M:%S.%f')[:-3])
+            if st.st_size == 0:
+                self.mark('status_write', force=True, status_note='write returned ok but file size is 0 right after')
+        except Exception as e:
+            self.mark('status_write', force=True, status_stat_error=repr(e))
+
+    def status_fail(self, text, exc):
+        self.mark('status_write', force=True, status_write='FAILED', status_text=repr(text), status_exc=repr(exc))
+
+    def heartbeat(self, car, vx, vy, ang, volts):
+        try:
+            mono = _drv_time.monotonic()
+            active = ((self.last_cb_mono is not None and mono - self.last_cb_mono < 15.0)
+                      or abs(vx) > 1e-6 or abs(vy) > 1e-6 or abs(ang) > 1e-6)
+            if active:
+                if mono - self.last_hb < 1.0:
+                    return
+                self.last_hb = mono
+            else:
+                if mono - self.last_idle_hb < 30.0:
+                    return
+                self.last_idle_hb = mono
+            ser = getattr(car, 'ser', None)
+            try:
+                sinfo = 'ser_open=%s' % ser.is_open
+            except Exception as e:
+                sinfo = 'ser_info_error=%r' % (e,)
+            age = None if self.last_cb_mono is None else mono - self.last_cb_mono
+            sage = None if self.last_scan is None else mono - self.last_scan
+            self.line('vel_raw_hb board_vx=%.4f board_vy=%.4f board_wz=%.4f battery_v=%.1f '
+                      '(battery comes from the same board speed-report frame as vx/vy/wz; nonzero means that frame type is being parsed) '
+                      'cb_total=%d cb_nonzero=%d last_cb_age=%s motion_frames_written=%d last_motion_write=[%s] '
+                      'scans_seen=%d last_scan_age=%s halt_file=%s %s' % (
+                          vx, vy, ang, volts, self.cb_n, self.cb_nonzero_n,
+                          ('%.1fs' % age) if age is not None else 'never_received',
+                          self.motion_frames, self.last_motion, self.scan_n,
+                          ('%.2fs' % sage) if sage is not None else 'never',
+                          os.path.exists('/tmp/r2_halt'), sinfo))
+        except Exception:
+            pass
+
+
+_DRV = _DrvLog()
+
 class yahboomcar_driver(Node):
 	def __init__(self, name):
 		super().__init__(name)
@@ -92,6 +395,23 @@ class yahboomcar_driver(Node):
 		self._front_hits = 0
 		self._rear_hits = 0
 		self._halt_beeped = False
+		self._drv_install()  # DRV log only
+
+	def _drv_install(self):
+		# DRV log only: remember the ROS logger and wrap ser.write so each frame is logged.
+		# The wrapper calls the real write with the same arguments and re-raises its errors.
+		try:
+			_DRV.logger = self.get_logger()
+			ser = getattr(self.car, "ser", None)
+			try:
+				_DRV.wrap_serial(ser)
+			except Exception as e:
+				_DRV.line("serial_wrap_FAILED %r (frames will not be counted)" % (e,), ros=True)
+			_DRV.line("drv_install pid=%d file=%s ser_port=%s ser_open=%s serial_wrap=%s cmd_vel_sub_topic=%s log=%s" % (
+				os.getpid(), __file__, getattr(ser, "port", None), getattr(ser, "is_open", None), _DRV.wrapped,
+				self.sub_cmd_vel.topic_name, _DRV_PATH), ros=True)
+		except Exception:
+			pass
 
 	def _on_joystate(self, msg):
 		self._joy_active = bool(msg.data)
@@ -102,8 +422,9 @@ class yahboomcar_driver(Node):
 		try:
 			with open('/tmp/r2_status.txt', 'w', encoding='utf-8') as fh:
 				fh.write((text or '') + '\n')
-		except Exception:
-			pass
+			_DRV.status_ok(text)
+		except Exception as _e:
+			_DRV.status_fail(text, _e)
 
 	def _on_scan(self, msg):
 		# Floor/mat noise is often <0.22m. Need several hits to count as a real obstacle.
@@ -128,24 +449,40 @@ class yahboomcar_driver(Node):
 				rear += 1
 		self._front_hits = front
 		self._rear_hits = rear
+		_DRV.note_scan()
 
 	#callback function
-	def cmd_vel_callback(self,msg):
+	def cmd_vel_callback(self, msg):
+		# DRV log wrapper: runs the original handler unchanged and re-raises any exception.
+		_DRV.begin(msg)
+		try:
+			self._cmd_vel_impl(msg)
+		except BaseException as _e:
+			_DRV.end(_e)
+			raise
+		_DRV.end(None)
+
+	def _cmd_vel_impl(self,msg):
         # R2: set_car_motion vy is steer in hardware units [-0.045, 0.045].
         # Joystick already sends that on linear.y. Nav2 TEB sends yaw-rate on angular.z.
-		if not isinstance(msg, Twist): return
+		if not isinstance(msg, Twist):
+			_DRV.mark('type_check', force=True, msg_type=type(msg).__name__, note='returned early: not a Twist')
+			return
 		vx = msg.linear.x * 1.0
 		vy = msg.linear.y * 1.0
+		_DRV.mark('in', vx_in=vx, vy_in=vy, az_in=msg.angular.z, steer_cond=(abs(vy) < 0.001 and abs(msg.angular.z) > 0.02), vx_small=(abs(vx) < 0.04))
 		if abs(vy) < 0.001 and abs(msg.angular.z) > 0.02:
 			if abs(vx) < 0.04:
 				vy = 0.0
 			else:
 				delta = math.atan(self._wheelbase * msg.angular.z / vx)
 				vy = delta * 180.0 / math.pi / 1000.0
+		_DRV.mark('steer', vy_after_steer=vy, wheelbase=self._wheelbase)
 		if vy > self._vy_max:
 			vy = self._vy_max
 		elif vy < -self._vy_max:
 			vy = -self._vy_max
+		_DRV.mark('clamp', vy_after_clamp=vy, vy_max=self._vy_max, last_vy=self._last_vy)
 		now = time()
 		dt = max(0.001, now - self._last_vy_t)
 		step = self._vy_slew * dt
@@ -155,22 +492,31 @@ class yahboomcar_driver(Node):
 			vy = self._last_vy - step
 		self._last_vy = vy
 		self._last_vy_t = now
+		_DRV.mark('slew', slew_dt=dt, slew_step=step, vy_after_slew=vy)
 		if os.path.exists('/tmp/r2_halt'):
+			_DRV.mark('halt', force=True, halt_file_exists=True, halt_beeped=self._halt_beeped, cmd_vx_not_sent=vx, note='zero motion is sent and handler returns before gate and before the commanded write')
 			self.car.set_car_motion(0.0, 0.0, 0.0)
 			if not self._halt_beeped:
 				self.car.set_beep(150)  # one short beep (was 1 = continuous)
 				self._halt_beeped = True
 			return
+		_DRV.mark('halt_check', halt_file_exists=False)
 		reason = ''
 		gate = (not self._joy_active) or bool(self.get_parameter('gate_in_joy_mode').value)
+		_DRV.gate_info(self, gate, vx)
 		if gate and vx > 0.02 and self._front_hits >= 4:
+			_DRV.mark('front_block', force=True, vx_before=vx, front_hits=self._front_hits)
 			vx = 0.0
 			reason = '앞이 가까워 전진하지 않습니다.'
 		if gate and vx < -0.02 and self._rear_hits >= 4:
+			_DRV.mark('rear_block', force=True, vx_before=vx, rear_hits=self._rear_hits)
 			vx = 0.0
 			reason = '뒤가 가까워 후진하지 않습니다.'
+		_DRV.mark('gate_done', vx_after_gate=vx, reason=(reason or 'none'))
 		self._write_reason(reason)
+		_DRV.pre_motion(vx, vy)
 		self.car.set_car_motion(vx, vy, 0.0)
+		_DRV.after_write(self.car)
 	def RGBLightcallback(self,msg):
         # 流水灯控制，服务端回调函数 RGBLight control
 		if not isinstance(msg, Int32): return
@@ -186,6 +532,7 @@ class yahboomcar_driver(Node):
 	#pub data
 	def pub_data(self):
 		if os.path.exists('/tmp/r2_halt'):
+			_DRV.timer_halt()
 			self.car.set_car_motion(0.0, 0.0, 0.0)
 			if not self._halt_beeped:
 				self.car.set_beep(150)  # one short beep (was 1 = continuous)
@@ -219,6 +566,7 @@ class yahboomcar_driver(Node):
 		my = my * 1.0
 		mz = mz * 1.0
 		vx, vy, angular = self.car.get_motion_data()
+		_DRV.heartbeat(self.car, vx, vy, angular, battery.data)
 		# self.get_logger().info("get_motion_data: vx = {}, vy = {}, angular = {},".format(vx, vy, angular))
 		
 		# 发布陀螺仪的数据

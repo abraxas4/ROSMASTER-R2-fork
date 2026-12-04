@@ -84,6 +84,28 @@ pkill -f 'behavior_server' 2>/dev/null || true
 pkill -f 'smoother_server' 2>/dev/null || true
 pkill -f 'velocity_smoother' 2>/dev/null || true
 
+# Read-only diagnostic loggers started by start_saved_map_nav.sh.
+# Do not pkill tegrastats by name (that could be a user's own session).
+_kill_pidfile() {
+  local f="$1"
+  if [[ -f "$f" ]]; then
+    local pid
+    pid="$(tr -dc '0-9' < "$f" 2>/dev/null || true)"
+    if [[ -n "$pid" ]]; then
+      kill "$pid" 2>/dev/null || true
+      kill -TERM -- "-$pid" 2>/dev/null || true
+    fi
+    rm -f "$f"
+  fi
+}
+_kill_pidfile /tmp/r2_nav_event_watcher.pid
+_kill_pidfile /tmp/r2_nav_perf_sampler.pid
+_kill_pidfile /tmp/r2_nav_tegrastats.pid
+_kill_pidfile /tmp/r2_collision_if_log.pid
+pkill -f '/scripts/nav_event_watcher.sh' 2>/dev/null || true
+pkill -f '/scripts/nav_perf_sampler.py' 2>/dev/null || true
+pkill -f '/scripts/nav_collision_if_log.py' 2>/dev/null || true
+
 # Stop motors and silence board beeper.
 python3 - <<'PY' 2>/dev/null || true
 import time

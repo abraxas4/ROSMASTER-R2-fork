@@ -26,10 +26,15 @@ NAV_PARAMS="${NAV_PARAMS:-$SCRIPT_DIR/params/r2_nav_saved_map.yaml}"
 BAG_ROOT="${BAG_ROOT:-/data/bags}"
 RECORD_STATE="${BAG_ROOT}/.recording"
 DEFAULT_MAP_YAML="${USER_HOME}/maps/cartographer/20261130_091200.yaml"
-NAV2_LOG="/tmp/saved_map_nav_nav2.log"
+NAV_LOG_DIR="${NAV_LOG_DIR:-${USER_HOME}/r2_exports/nav_logs}"
+NAV2_LOG_LINK="/tmp/saved_map_nav_nav2.log"
+# Per-run file is set in setup_nav_diagnostics after the previous stack stops.
+NAV2_LOG=""
+NAV_RUN_TS=""
 LOC_LOG="/tmp/saved_map_nav_loc.log"
 BAG_LOG="/tmp/saved_map_nav_bag.log"
-RVIZ_CONFIG="${NATIVE_WS_HOST}/src/yahboomcar_nav/rviz/nav.rviz"
+# 2026-11-30: repo copy of yahboomcar nav.rviz with Frame Rate 1 (map check only; rviz2 used >1 core at 30 fps).
+RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 
 START_RVIZ=0
 PUBLISH_INITIAL_POSE=0
@@ -314,6 +319,69 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Per-run Nav2 logs + read-only CPU/event diagnostics. Failure here must not
+# block navigation. Sampler and watcher do not publish or send motion commands.
+setup_nav_diagnostics() {
+  mkdir -p "${NAV_LOG_DIR}"
+  NAV_RUN_TS="$(date +%Y%m%d_%H%M%S)"
+  NAV2_LOG="${NAV_LOG_DIR}/nav2_${NAV_RUN_TS}.log"
+  : > "${NAV2_LOG}"
+  ln -sfn "${NAV2_LOG}" "${NAV2_LOG_LINK}"
+  # Line-buffered ROS logs so a kill does not drop the last lines.
+  # Env only; no Nav2 parameter or BT changes.
+  export RCUTILS_LOGGING_BUFFERED_STREAM=0
+  export RCUTILS_COLORIZED_OUTPUT="${RCUTILS_COLORIZED_OUTPUT:-0}"
+  export PYTHONUNBUFFERED=1
+  echo "  Nav2 로그: ${NAV2_LOG}"
+  echo "  심볼릭 링크: ${NAV2_LOG_LINK}"
+  echo "  성능 CSV: ${NAV_LOG_DIR}/perf_${NAV_RUN_TS}.csv"
+  echo "  이벤트: ${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log"
+  if [[ -f "${SCRIPT_DIR}/nav_perf_sampler.py" ]]; then
+    setsid python3 "${SCRIPT_DIR}/nav_perf_sampler.py" \
+      --log-dir "${NAV_LOG_DIR}" \
+      --run-ts "${NAV_RUN_TS}" \
+      --pid-file /tmp/r2_nav_perf_sampler.pid \
+      >/dev/null 2>&1 &
+  else
+    echo "WARN: nav_perf_sampler.py 가 없어 성능 로그를 시작하지 않습니다."
+  fi
+  if [[ -f "${SCRIPT_DIR}/nav_event_watcher.sh" ]]; then
+    setsid bash "${SCRIPT_DIR}/nav_event_watcher.sh" \
+      --log "${NAV2_LOG}" \
+      --out "${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log" \
+      --pid-file /tmp/r2_nav_event_watcher.pid \
+      >/dev/null 2>&1 &
+  else
+    echo "WARN: nav_event_watcher.sh 가 없어 이벤트 로그를 시작하지 않습니다."
+  fi
+
+  if [[ -f "${SCRIPT_DIR}/nav_progress_if_log.py" ]]; then
+    echo "  progress if 변수: ${NAV_LOG_DIR}/progress_${NAV_RUN_TS}.log"
+    setsid python3 "${SCRIPT_DIR}/nav_progress_if_log.py" \
+      --out "${NAV_LOG_DIR}/progress_${NAV_RUN_TS}.log" \
+      --nav2-log "${NAV2_LOG}" \
+      --events "${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log" \
+      --pid-file /tmp/r2_progress_if_log.pid \
+      >/tmp/r2_progress_if_log.err 2>&1 &
+  else
+    echo "WARN: nav_progress_if_log.py 가 없어 progress if 로그를 시작하지 않습니다."
+  fi
+  # 2026-12-02: read-only RPP collision-check replica (COL lines). No publishers, no cmd_vel.
+  if [[ -f "${SCRIPT_DIR}/nav_collision_if_log.py" ]]; then
+    echo "  collision 변수: ${NAV_LOG_DIR}/collision_${NAV_RUN_TS}.log"
+    setsid python3 "${SCRIPT_DIR}/nav_collision_if_log.py" \
+      --out "${NAV_LOG_DIR}/collision_${NAV_RUN_TS}.log" \
+      --nav2-log "${NAV2_LOG}" \
+      --events "${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log" \
+      --pid-file /tmp/r2_collision_if_log.pid \
+      >/tmp/r2_collision_if_log.err 2>&1 &
+  else
+    echo "WARN: nav_collision_if_log.py 가 없어 collision 로그를 시작하지 않습니다."
+  fi
+}
+
+setup_nav_diagnostics
+
 echo "[1/4] Lidar + odom (${MAP_LABEL})..."
 echo "  맵: ${MAP_YAML}"
 echo "  파라미터: ${NAV_PARAMS}"
@@ -339,7 +407,8 @@ echo "[2/4] Nav2 + AMCL frozen map (${MAP_YAML})..."
 # use_composition:=False: standalone nodes. Default True loads
 # localization + navigation into one container in parallel and can
 # time out load_node when the driver stack is also starting.
-ros2 launch nav2_bringup bringup_launch.py \
+# stdbuf line-buffers the redirected log (stdout is not a tty).
+stdbuf -oL -eL ros2 launch nav2_bringup bringup_launch.py \
   map:="${MAP_YAML}" \
   params_file:="${NAV_PARAMS}" \
   use_sim_time:=false \
@@ -447,6 +516,9 @@ echo ""
 echo "=============================================="
 echo "  준비됨. 맵: ${MAP_YAML}"
 echo "  녹화: ${BAG_DIR}"
+echo "  Nav2 로그: ${NAV2_LOG}"
+echo "  성능 CSV: ${NAV_LOG_DIR}/perf_${NAV_RUN_TS}.csv"
+echo "  이벤트: ${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log"
 echo "  초기 자세는 확인했습니다."
 echo "  Navigation 2 패널 / Nav2 Goal 로 waypoint를 찍으면"
 echo "  로봇이 움직입니다."

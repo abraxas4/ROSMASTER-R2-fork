@@ -94,7 +94,9 @@ class SlipStop(Node):
             return
         pose_inc = math.hypot(x - self.last_pose[0], y - self.last_pose[1])
         self.last_pose = (x, y)
-        wheel_vx = max(abs(self.cmd_vx), abs(self.board_vx))
+        # 2026-11-30: encoder (MCU /vel_raw) travel only. Commanded speed is not wheel
+        # travel: during start-up acceleration it halted the robot before it moved.
+        wheel_vx = abs(self.board_vx)
         if self.joy_active or wheel_vx < CMD_MIN:
             self.samples.clear()
             return
