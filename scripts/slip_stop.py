@@ -14,6 +14,7 @@ from pathlib import Path
 
 import rclpy
 from geometry_msgs.msg import Twist
+from std_msgs.msg import Bool
 from rclpy.node import Node
 from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -39,8 +40,16 @@ class SlipStop(Node):
         self.listener = TransformListener(self.buf, self)
         self.create_subscription(Twist, '/cmd_vel', self._on_cmd, 10)
         self.create_subscription(Twist, '/vel_raw', self._on_board, 10)
+        # 2026-11-30 operator: in joystick mode the operator decides. Back-and-forth U-turns
+        # (+-0.35 m/s) counted commanded speed as wheel travel and halted the robot.
+        self.joy_active = False
+        self.create_subscription(Bool, '/JoyState', self._on_joy, 10)
         self.pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.create_timer(0.05, self._tick)
+
+    def _on_joy(self, msg: Bool) -> None:
+        self.joy_active = bool(msg.data)
+        self.samples.clear()
 
     def _on_cmd(self, msg: Twist) -> None:
         self.cmd_vx = float(msg.linear.x)
@@ -85,8 +94,10 @@ class SlipStop(Node):
             return
         pose_inc = math.hypot(x - self.last_pose[0], y - self.last_pose[1])
         self.last_pose = (x, y)
-        wheel_vx = max(abs(self.cmd_vx), abs(self.board_vx))
-        if wheel_vx < CMD_MIN:
+        # 2026-11-30: encoder (MCU /vel_raw) travel only. Commanded speed is not wheel
+        # travel: during start-up acceleration it halted the robot before it moved.
+        wheel_vx = abs(self.board_vx)
+        if self.joy_active or wheel_vx < CMD_MIN:
             self.samples.clear()
             return
         self.samples.append((now, wheel_vx * dt, pose_inc))

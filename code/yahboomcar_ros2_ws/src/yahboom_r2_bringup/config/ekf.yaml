@@ -1,6 +1,7 @@
 # robot_localization EKF: odom -> base_footprint
 # inputs : wheel odometry from ackermann_steering_controller (vx, vy=0, yaw rate)
-#          IMU from imu_sensor_broadcaster (yaw rate, x accel)
+#          IMU from imu_sensor_broadcaster (yaw rate only; linear accel is NOT fused:
+#          accel bias integrated into vx made /odom creep ~1 cm/min at standstill)
 #          (optional) visual odometry /vo from rtabmap rgbd_odometry - added by r2_bringup.launch.py
 # output : /odom (remapped from odometry/filtered) + TF odom -> base_footprint
 # Based on yahboomcar_multi/param/R2_ekf_robot1.yaml (odom0 /odom_raw, imu0 imu/data).
@@ -19,10 +20,12 @@ ekf_filter_node:
 
     # [x y z, roll pitch yaw, vx vy vz, vroll vpitch vyaw, ax ay az]
     odom0: /ackermann_steering_controller/odometry
+    # yaw rate from the gyro only: during the 2026-11-24 run the wheel model reported
+    # -1.3 deg while the gyro (and lidar ICP) showed -5.7 deg for the same arc.
     odom0_config: [false, false, false,
                    false, false, false,
                    true,  true,  false,
-                   false, false, true,
+                   false, false, false,
                    false, false, false]
     odom0_queue_size: 10
     odom0_differential: false
@@ -34,7 +37,7 @@ ekf_filter_node:
                   false, false, false,
                   false, false, false,
                   false, false, true,
-                  true,  false, false]
+                  false, false, false]
     imu0_queue_size: 10
     imu0_differential: false
     imu0_relative: true

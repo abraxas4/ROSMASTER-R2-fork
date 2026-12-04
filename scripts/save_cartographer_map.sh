@@ -12,7 +12,7 @@ mkdir -p "$OUTDIR"
 
 PBSTREAM="${1:-}"
 
-if pgrep -x cartographer_node >/dev/null 2>&1; then
+if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
   set +u
   # shellcheck source=native_ros_setup.bash
   source "$SCRIPT_DIR/native_ros_setup.bash"
