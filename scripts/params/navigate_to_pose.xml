@@ -1,11 +1,22 @@
-<!-- R2: no backup/spin recovery. Fail the goal instead of reversing into things. -->
+<!-- R2 (2026-12-07): Nav2 Humble standard recovery, no Spin (Ackermann). Plan/follow failure (no valid path, no progress) -> RecoveryNode, max 2 retries: clear local+global costmap -> nav2_behaviors/BackUp 0.15 m @ 0.05 m/s (time_allowance 6 s) -> Wait 1 s -> retry; 3rd failure fails the goal. Replanning stays at 1 Hz. -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <PipelineSequence name="NavigateWithReplanning">
-      <RateController hz="1.0">
-        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
-      </RateController>
-      <FollowPath path="{path}" controller_id="FollowPath"/>
-    </PipelineSequence>
+    <RecoveryNode number_of_retries="2" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="1.0">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath"/>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Sequence name="RecoveryActions">
+          <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+          <BackUp backup_dist="0.15" backup_speed="0.05" time_allowance="6"/>
+          <Wait wait_duration="1"/>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
   </BehaviorTree>
 </root>

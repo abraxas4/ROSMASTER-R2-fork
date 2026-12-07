@@ -76,6 +76,7 @@ bt_navigator:
       - nav2_follow_path_action_bt_node
       - nav2_assisted_teleop_action_bt_node
       - nav2_back_up_action_bt_node
+      - nav2_wait_action_bt_node
       - nav2_drive_on_heading_bt_node
       - nav2_clear_costmap_service_bt_node
       - nav2_is_stuck_condition_bt_node
@@ -314,13 +315,19 @@ behavior_server:
     costmap_topic: local_costmap/costmap_raw
     footprint_topic: local_costmap/published_footprint
     cycle_frequency: 10.0
-    behavior_plugins: ["wait"]
+    # 2026-12-07: plugin ids must be "backup" and "wait" (BT BackUp/Wait nodes call action servers
+    # named "backup"/"wait"). BackUp runs a collision check on local_costmap/costmap_raw and
+    # local_costmap/published_footprint, and publishes /cmd_vel directly (not via velocity_smoother).
+    # No spin/drive_on_heading/assisted_teleop: Ackermann.
+    behavior_plugins: ["backup", "wait"]
+    backup:
+      plugin: "nav2_behaviors/BackUp"
     wait:
       plugin: "nav2_behaviors/Wait"
       wait_duration: 2.0
     global_frame: odom
     robot_base_frame: base_footprint
-    transform_timeout: 0.1
+    transform_tolerance: 0.1  # Humble name (was transform_timeout, which behavior_server ignores)
     use_sim_time: False
     simulate_ahead_time: 2.0
     max_rotational_vel: 1.0
