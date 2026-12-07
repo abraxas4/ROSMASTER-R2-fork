@@ -8,7 +8,7 @@ set -u
 LOG=""
 OUT=""
 PID_FILE="/tmp/r2_nav_event_watcher.pid"
-PATTERN='Timed out|Aborting|Goal failed|collision ahead|Failed to make progress|missed its desired rate|Begin navigating|Received a goal|Setting pose'
+PATTERN='Timed out|Aborting|Goal failed|collision ahead|Failed to make progress|missed its desired rate|Begin navigating|Received a goal|Setting pose|Running backup|Collision Ahead|Exceeded time allowance|Goal succeeded'
 
 usage() {
   echo "Usage: $0 --log NAV2_LOG --out EVENTS_LOG [--pid-file FILE]" >&2
