@@ -103,8 +103,33 @@ def launch_setup(context, *args, **kwargs):
     # ---------------- Depth camera (Orbbec Astra Plus) ----------------
     if use_camera:
         # same as scripts/start_camera.sh
-        actions.append(IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(
-            get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml'))))
+        # publish_tf:=false: the driver's 10 Hz dynamic /tf gave camera_color_frame two
+        # parents (camera_link and camera_depth_frame) and the local costmap dropped most
+        # laser/depth messages. Camera frames are static here instead (values read from the
+        # driver's own /tf on 2026-11-24); URDF owns base_link -> camera_link.
+        actions.append(IncludeLaunchDescription(
+            AnyLaunchDescriptionSource(os.path.join(
+                get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
+            # depth 320x240: the 640x480 cloud (307k pts at ~11 Hz) starved controller_server
+            # and the local costmap dropped laser messages; QVGA is 4x lighter.
+            launch_arguments={'publish_tf': 'false',
+                              'depth_width': '320', 'depth_height': '240'}.items()))
+        cam_static = [
+            # parent, child, x, y, z, qx, qy, qz, qw
+            ('camera_link', 'camera_depth_frame', '0', '0', '0', '0', '0', '0', '1'),
+            ('camera_link', 'camera_color_frame', '-0.001407', '0.024868', '-0.000057',
+             '0.000956', '0.004227', '0.001073', '0.999990'),
+            ('camera_depth_frame', 'camera_depth_optical_frame', '0', '0', '0',
+             '-0.5', '0.5', '-0.5', '0.5'),
+            ('camera_color_frame', 'camera_color_optical_frame', '0', '0', '0',
+             '-0.5', '0.5', '-0.5', '0.5'),
+        ]
+        for parent, child, x, y, z, qx, qy, qz, qw in cam_static:
+            actions.append(Node(
+                package='tf2_ros', executable='static_transform_publisher',
+                name=f'{child}_static_tf',
+                arguments=['--x', x, '--y', y, '--z', z, '--qx', qx, '--qy', qy, '--qz', qz,
+                           '--qw', qw, '--frame-id', parent, '--child-frame-id', child]))
 
     if use_depth_scan:
         actions.append(Node(
