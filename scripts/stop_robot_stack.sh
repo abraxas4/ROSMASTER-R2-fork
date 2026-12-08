@@ -3,6 +3,22 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# 2026-12-09: one line per call (who stopped the stack): KST time, parent and grandparent.
+_stop_call_log() {
+  local d="${NAV_LOG_DIR:-${HOME}/r2_exports/nav_logs}"
+  mkdir -p "$d" 2>/dev/null || return 0
+  local pp="${PPID}" gp
+  gp="$(ps -o ppid= -p "${pp}" 2>/dev/null | tr -d ' ')"
+  _proc() {
+    local p="$1"
+    [[ -n "$p" && -r "/proc/$p/cmdline" ]] || { echo "pid=${p:-?} (gone)"; return; }
+    echo "pid=$p comm=$(ps -o comm= -p "$p" 2>/dev/null) cmdline=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)"
+  }
+  echo "$(date '+%Y-%m-%d %H:%M:%S.%3N %Z') stop_robot_stack called: parent[$(_proc "${pp}")] grandparent[$(_proc "${gp}")]" \
+    >> "$d/stop_calls.log" 2>/dev/null || true
+}
+_stop_call_log
+
 echo "Stopping robot ROS stack..."
 
 if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
@@ -43,6 +59,7 @@ pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
 pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
 pkill -f '/tf_to_odom.py' 2>/dev/null || true
 pkill -f '/slip_stop.py' 2>/dev/null || true
+pkill -f '/lidar_watch.py' 2>/dev/null || true  # 2026-12-09 read-only /scan monitor
 # 2026-12-08 STD_CMD / DRIVER=ros2_control / USE_CAMERA processes (start_saved_map_nav.sh switches)
 pkill -f 'r2_cmd_chain.launch.py' 2>/dev/null || true
 pkill -f '/cmd_limit_watch.py' 2>/dev/null || true
@@ -113,6 +130,7 @@ _kill_pidfile /tmp/r2_nav_event_watcher.pid
 _kill_pidfile /tmp/r2_nav_perf_sampler.pid
 _kill_pidfile /tmp/r2_nav_tegrastats.pid
 _kill_pidfile /tmp/r2_collision_if_log.pid
+_kill_pidfile /tmp/r2_lidar_watch.pid
 pkill -f '/scripts/nav_event_watcher.sh' 2>/dev/null || true
 pkill -f '/scripts/nav_perf_sampler.py' 2>/dev/null || true
 pkill -f '/scripts/nav_collision_if_log.py' 2>/dev/null || true

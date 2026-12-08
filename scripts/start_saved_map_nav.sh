@@ -31,7 +31,9 @@ NAV2_LOG_LINK="/tmp/saved_map_nav_nav2.log"
 # Per-run file is set in setup_nav_diagnostics after the previous stack stops.
 NAV2_LOG=""
 NAV_RUN_TS=""
-LOC_LOG="/tmp/saved_map_nav_loc.log"
+LOC_LOG_LINK="/tmp/saved_map_nav_loc.log"
+# Per-run file (~/r2_exports/nav_logs/loc_<time>.log) is set in setup_nav_diagnostics; the /tmp path links to it.
+LOC_LOG=""
 BAG_LOG="/tmp/saved_map_nav_bag.log"
 # 2026-11-30: repo copy of yahboomcar nav.rviz with Frame Rate 1 (map check only; rviz2 used >1 core at 30 fps).
 RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
@@ -350,12 +352,17 @@ setup_nav_diagnostics() {
   NAV2_LOG="${NAV_LOG_DIR}/nav2_${NAV_RUN_TS}.log"
   : > "${NAV2_LOG}"
   ln -sfn "${NAV2_LOG}" "${NAV2_LOG_LINK}"
+  # 2026-12-09: lidar+driver launch log kept per run; /tmp/saved_map_nav_loc.log links to the newest.
+  LOC_LOG="${NAV_LOG_DIR}/loc_${NAV_RUN_TS}.log"
+  : > "${LOC_LOG}"
+  ln -sfn "${LOC_LOG}" "${LOC_LOG_LINK}"
   # Line-buffered ROS logs so a kill does not drop the last lines.
   # Env only; no Nav2 parameter or BT changes.
   export RCUTILS_LOGGING_BUFFERED_STREAM=0
   export RCUTILS_COLORIZED_OUTPUT="${RCUTILS_COLORIZED_OUTPUT:-0}"
   export PYTHONUNBUFFERED=1
   echo "  Nav2 로그: ${NAV2_LOG}"
+  echo "  라이다·드라이버 launch 로그: ${LOC_LOG} (링크 ${LOC_LOG_LINK})"
   echo "  심볼릭 링크: ${NAV2_LOG_LINK}"
   echo "  성능 CSV: ${NAV_LOG_DIR}/perf_${NAV_RUN_TS}.csv"
   echo "  이벤트: ${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log"
@@ -458,6 +465,20 @@ if ! wait_for_topic /odom 20; then
   tail -20 "${LOC_LOG}" 2>/dev/null || true
   exit 1
 fi
+
+# 2026-12-09: real /scan rate (the topic name alone does not prove the lidar delivers data).
+# Failure condition: < 5 Hz in 5 s -> LIDAR FAIL line (screen + flags), stack down (EXIT trap runs
+# stop_robot_stack.sh), exit 1. Both outcomes log the measured value and the threshold.
+if ! python3 "${SCRIPT_DIR}/lidar_watch.py" --measure 5 --min-hz 5.0 --flags "${FLAGS_LOG}"; then
+  echo "오류: LIDAR FAIL — 라이다 /scan 이 5 Hz 미만입니다. 스택을 내립니다. (${FLAGS_LOG}, ${LOC_LOG})"
+  tail -20 "${LOC_LOG}" 2>/dev/null || true
+  exit 1
+fi
+# Runtime watch: logs LIDAR LOST / LIDAR BACK only. Read-only; stop_robot_stack.sh kills it.
+LIDAR_WATCH_LOG="${NAV_LOG_DIR}/lidar_watch_${NAV_RUN_TS}.log"
+echo "  라이다 감시 로그: ${LIDAR_WATCH_LOG}"
+setsid python3 "${SCRIPT_DIR}/lidar_watch.py" --out "${LIDAR_WATCH_LOG}" \
+  --pid-file /tmp/r2_lidar_watch.pid >/dev/null 2>&1 &
 
 echo "[2/4] Nav2 + AMCL frozen map (${MAP_YAML})..."
 # 목표는 보내지 않습니다. RViz에서 클릭하기 전에는 주행하지 않습니다.
