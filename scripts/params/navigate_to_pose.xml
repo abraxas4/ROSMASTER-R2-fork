@@ -1,4 +1,10 @@
-<!-- R2 (2026-12-07): Nav2 Humble standard recovery, no Spin (Ackermann). Plan/follow failure (no valid path, no progress) -> RecoveryNode, max 2 retries: clear local+global costmap -> nav2_behaviors/BackUp 0.15 m @ 0.05 m/s (time_allowance 6 s) -> Wait 1 s -> retry; 3rd failure fails the goal. Replanning stays at 1 Hz. -->
+<!-- R2 (2026-12-07, revised 2026-12-08): Nav2 Humble standard recovery, no Spin (Ackermann).
+     Plan/follow failure (no valid path, no progress, collision ahead) -> RecoveryNode, max 2 retries:
+       1) clear local+global costmap and REPLAN from the current pose (ComputePathToPose -> {path}); if that replan succeeds the recovery
+          succeeds and RecoveryNode re-runs NavigateWithReplanning, which uses the fresh {path};
+       2) only if that replan fails: nav2_behaviors/BackUp 0.15 m @ 0.05 m/s (time_allowance 10 s) -> Wait 1 s -> retry.
+     3rd failure fails the goal. Replanning stays at 1 Hz. Note: while the replan in (1) keeps succeeding, BackUp is never run.
+     Log trail (nav2 log): "Received request to clear entirely" x2, then either "Passing new path to controller" (replan OK) or "Running backup" (replan failed). -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
     <RecoveryNode number_of_retries="2" name="NavigateRecovery">
@@ -10,12 +16,17 @@
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
-        <Sequence name="RecoveryActions">
-          <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
-          <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
-          <BackUp backup_dist="0.15" backup_speed="0.05" time_allowance="6"/>
-          <Wait wait_duration="1"/>
-        </Sequence>
+        <Fallback name="RecoveryActions">
+          <Sequence name="ClearAndReplan">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterClear" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
+          <Sequence name="BackUpAndWait">
+            <BackUp backup_dist="0.15" backup_speed="0.05" time_allowance="10"/>
+            <Wait wait_duration="1"/>
+          </Sequence>
+        </Fallback>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>

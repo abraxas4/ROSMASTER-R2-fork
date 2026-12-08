@@ -139,7 +139,18 @@ if (( CAM_WARN == 1 )); then
   echo "      카메라는 이 스크립트가 시작하지 않습니다."
 fi
 
-TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}")
+# 2026-12-08: Nav2 진단 토픽. 정지·후진 원인(RPP collision ahead 등)을 사후에 보려고 기록.
+# 코스트맵은 always_send_full_costmap=true 라 costmap(전체)만 나가고 *_updates 는 발행되지 않아 넣지 않음.
+# 실측(12 s, 정지 상태): local costmap 6.2 KB/s, global costmap 185 KB/msg x 약 0.65 Hz.
+# zstd(file) 후 합계 약 0.15 MB/min (global+local+local_raw 3개 프로브 기준).
+# --include-unpublished-topics 라서 목표가 없을 때 안 나오는 /plan, /local_plan 도 나중에 기록됨.
+NAV_DIAG=(
+  /plan
+  /local_plan
+  /local_costmap/costmap
+  /global_costmap/costmap
+)
+TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}")
 # unique, keep order
 UNIQ=()
 for t in "${TOPICS[@]}"; do
