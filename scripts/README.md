@@ -81,6 +81,18 @@ bash scripts/start_saved_map_nav.sh --rviz
 - `geofence_patrol.py`와 `patrol_waypoint_generator`는 시작하지 않음. RViz에서 Nav2 Goal / waypoint를 찍으면 로봇이 움직임
 - 주행 전에 `record_mapping_bag.sh`로 녹화가 시작된 것을 확인함
 
+### 표준화 스위치 (2026-12-08, 기본값 = 이전 동작)
+
+```bash
+STD_CMD=1 bash scripts/start_saved_map_nav.sh --rviz                       # twist_mux + collision_monitor
+STD_CMD=1 CONTROLLER=mppi USE_CAMERA=1 bash scripts/start_saved_map_nav.sh --rviz
+DRIVER=ros2_control bash scripts/start_saved_map_nav.sh --rviz             # yahboom_r2_hardware (STM32 펌웨어 그대로)
+```
+
+- 설명·시험 순서: `docs/R2_방향.md`
+- 런타임 워크스페이스에 Python 노드 반영: `bash scripts/deploy_runtime_python.sh --dry-run` → 확인 후 옵션 없이
+- 실행마다 `~/r2_exports/nav_logs/flags_<시각>.txt` (스위치, 달라진 파라미터, /cmd_vel 발행자 수)
+
 ## 맵 녹화와 PC 반출
 
 맵을 만들며 돌아다닐 때 카메라·라이다·명령 속도를 같이 남기는 스크립트임. 모터를 움직이지도, Nav2 목표를 보내지도 않음.
