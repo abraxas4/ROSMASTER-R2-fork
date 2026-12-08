@@ -1,10 +1,15 @@
 # R2 copy of nav2_bringup/launch/navigation_launch.py (Nav2 Humble 1.1.18, Apache-2.0).
 # Only two remaps differ from upstream, so the R2 command chain is
-#   controller/behaviors -> cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed
+#   controller -> cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed
 #   -> collision_monitor -> cmd_vel_nav_safe -> twist_mux -> cmd_vel -> driver
+#   behavior_server (BackUp) -> cmd_vel_recovery -> twist_mux
 #  1) velocity_smoother output stays 'cmd_vel_smoothed' (upstream remaps it to 'cmd_vel').
-#  2) behavior_server 'cmd_vel' -> 'cmd_vel_nav' (upstream Humble publishes BackUp straight to
-#     cmd_vel, bypassing the smoother and the collision monitor; Nav2 Jazzy remaps it like this).
+#  2) behavior_server 'cmd_vel' -> 'cmd_vel_recovery', a separate twist_mux input (priority 20).
+#     Upstream Humble publishes BackUp straight to cmd_vel, a second /cmd_vel publisher. It does
+#     not go through collision_monitor on purpose: Humble zones ignore the direction of travel, so
+#     the front stop zone would also block the reverse that the recovery needs exactly when
+#     something is in front. BackUp checks its own path against the local costmap
+#     (behavior_server simulate_ahead_time) and fails with "Collision Ahead".
 # Used only when start_saved_map_nav.sh runs with STD_CMD=1.
 # Copyright (c) 2018 Intel Corporation
 #
@@ -157,7 +162,7 @@ def generate_launch_description():
                 respawn_delay=2.0,
                 parameters=[configured_params],
                 arguments=['--ros-args', '--log-level', log_level],
-                remappings=remappings + [('cmd_vel', 'cmd_vel_nav')]),  # R2: BackUp through smoother + collision monitor
+                remappings=remappings + [('cmd_vel', 'cmd_vel_recovery')]),  # R2: BackUp -> twist_mux 'recovery'
             Node(
                 package='nav2_bt_navigator',
                 executable='bt_navigator',
@@ -228,7 +233,7 @@ def generate_launch_description():
                 plugin='behavior_server::BehaviorServer',
                 name='behavior_server',
                 parameters=[configured_params],
-                remappings=remappings + [('cmd_vel', 'cmd_vel_nav')]),  # R2: BackUp through smoother + collision monitor
+                remappings=remappings + [('cmd_vel', 'cmd_vel_recovery')]),  # R2: BackUp -> twist_mux 'recovery'
             ComposableNode(
                 package='nav2_bt_navigator',
                 plugin='nav2_bt_navigator::BtNavigator',

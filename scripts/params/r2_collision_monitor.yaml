@@ -9,8 +9,10 @@
 # x 0.0435 -> about x 0.26-0.34 here, 4+ points). Points closer than 0.22 m to the lidar were
 # floor/mat noise in the gate, so the zones start at x 0.26.
 # Humble polygons ignore the direction of travel. A rear zone would also block forward driving,
-# so there is none. Reversing (BackUp recovery) is checked by behavior_server against the
-# local costmap (simulate_ahead_time) and reports "Collision Ahead".
+# so there is none, and the front stop zone would also block reversing. So the BackUp recovery
+# does not pass through here: behavior_server -> /cmd_vel_recovery -> twist_mux (priority 20).
+# BackUp checks its own path against the local costmap (simulate_ahead_time) and reports
+# "Collision Ahead". (Nav2 Iron+ has direction-aware VelocityPolygon; Humble does not.)
 # Humble logs every action change, e.g. "Robot to stop due to PolygonStop polygon".
 collision_monitor:
   ros__parameters:
