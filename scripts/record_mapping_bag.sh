@@ -153,6 +153,7 @@ NAV_DIAG=(
   /cmd_vel_nav
   /cmd_vel_smoothed
   /cmd_vel_nav_safe
+  /cmd_vel_recovery
   /cmd_vel_joy
   /r2_halt
   /polygon_stop

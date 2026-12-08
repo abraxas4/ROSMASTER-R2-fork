@@ -424,8 +424,12 @@ if (( ${#OVERLAYS[@]} > 0 )); then
     exit 1
   fi
 fi
+# Configured limits of this run (rule: every limit is logged). Runtime: cmd_limit_watch.py.
+python3 "${SCRIPT_DIR}/limits_report.py" --nav-params "${NAV_PARAMS}" \
+  --driver "${DRIVER}" --std "${STD_CMD}" >> "${FLAGS_LOG}" 2>&1 \
+  || echo "WARN: limits_report.py 실패 (${FLAGS_LOG})"
 echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
-echo "  스위치 기록: ${FLAGS_LOG}"
+echo "  스위치·제한값 기록: ${FLAGS_LOG}"
 
 echo "[1/4] Lidar + odom (${MAP_LABEL})..."
 echo "  맵: ${MAP_YAML}"
@@ -520,8 +524,10 @@ CMD_CHAIN_PID=""
 if [[ "${STD_CMD}" == "1" ]]; then
   echo "[2c/4] 속도 명령 체인: collision_monitor + twist_mux..."
   CMD_LOG="${NAV_LOG_DIR}/cmd_chain_${NAV_RUN_TS}.log"
+  LIMIT_LOG="${NAV_LOG_DIR}/limits_${NAV_RUN_TS}.log"
+  echo "  제한 동작 로그(LIMIT/MUX/LOCK): ${LIMIT_LOG}"
   stdbuf -oL -eL ros2 launch "$SCRIPT_DIR/launch/r2_cmd_chain.launch.py" \
-    use_camera:="$(_b "${USE_CAMERA}")" > "${CMD_LOG}" 2>&1 &
+    use_camera:="$(_b "${USE_CAMERA}")" limit_log:="${LIMIT_LOG}" > "${CMD_LOG}" 2>&1 &
   CMD_CHAIN_PID=$!
   if ! wait_for_lifecycle_active /collision_monitor 30; then
     echo "오류: collision_monitor 가 active 가 아닙니다. ${CMD_LOG} 를 보세요."
@@ -606,7 +612,7 @@ echo "  로봇이 움직입니다."
 echo "  자동 순찰은 켜져 있지 않습니다."
 echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
 echo "  스위치·파라미터 기록: ${FLAGS_LOG}"
-[[ -n "${CMD_CHAIN_PID}" ]] && echo "  명령 체인(twist_mux+collision_monitor): pid ${CMD_CHAIN_PID}, ${CMD_LOG}"
+[[ -n "${CMD_CHAIN_PID}" ]] && echo "  명령 체인(twist_mux+collision_monitor): pid ${CMD_CHAIN_PID}, ${CMD_LOG}, 제한 로그 ${LIMIT_LOG}"
 echo "  정지: Ctrl-C 또는"
 echo "        bash ${SCRIPT_DIR}/stop_robot_stack.sh"
 echo "=============================================="

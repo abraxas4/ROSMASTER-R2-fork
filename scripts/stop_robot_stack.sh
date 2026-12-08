@@ -45,6 +45,7 @@ pkill -f '/tf_to_odom.py' 2>/dev/null || true
 pkill -f '/slip_stop.py' 2>/dev/null || true
 # 2026-12-08 STD_CMD / DRIVER=ros2_control / USE_CAMERA processes (start_saved_map_nav.sh switches)
 pkill -f 'r2_cmd_chain.launch.py' 2>/dev/null || true
+pkill -f '/cmd_limit_watch.py' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor' 2>/dev/null || true
 pkill -f '/opt/ros/humble/lib/twist_mux/twist_mux' 2>/dev/null || true
 pkill -f 'r2_ros2_control_stack.launch.py' 2>/dev/null || true

@@ -3,6 +3,11 @@
      Commit Version: 1.5.1-0-g916b5db  Build Version: 1.5.7152.31018
      For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
 <robot name="yahboomcar_R2" xmlns:xacro="http://ros.org/wiki/xacro">
+  <!-- ros2_control (common platform). Off by default so display_R2 / bringup_R2 stay unchanged.
+       Declared at the top because the IMU joint below depends on it. -->
+  <xacro:arg name="use_ros2_control" default="false"/>
+  <xacro:arg name="use_mock_hardware" default="false"/>
+  <xacro:arg name="serial_device" default="/dev/myserial"/>
   <!--xacro:include filename="$(find yahboomcar_description)/urdf/yahboomcar_R2.gazebo.xacro"/-->
   <link name="imu_link"/>
   <link
@@ -483,11 +488,19 @@
   <joint name="base_imu" type="fixed">
     <parent link="base_link"/>
     <child link="imu_link"/>
-    <!-- yahboom_r2_hardware already maps the MCU IMU axes to the base convention
-         (imu_gyro_z_sign -1 in yahboomcar_R2.ros2_control.xacro), so imu_link must not be
-         rotated again: the old rpy="0 3.1415 1.5707" made the EKF invert the gyro yaw rate
-         (bag 2026-11-24 08:35: cmd right / gyro -2.8 deg / lidar ICP -2.5 deg / EKF +2.9 deg). -->
-    <origin xyz="-0.05 0.0 0.05" rpy="0 0 0"/>
+    <!-- IMU mounting depends on who publishes /imu/data_raw (2026-12-09):
+         - use_ros2_control:=true  -> yahboom_r2_hardware already maps the MCU IMU axes to the base
+           convention (imu_gyro_z_sign -1 in yahboomcar_R2.ros2_control.xacro), so imu_link is not
+           rotated again: rpy="0 3.1415 1.5707" made that EKF invert the gyro yaw rate
+           (bag 2026-11-24 08:35: cmd right / gyro -2.8 deg / lidar ICP -2.5 deg / EKF +2.9 deg).
+         - default (Ackman_driver_R2.py, raw MCU axes) -> the original Yahboom value, unchanged,
+           so installing this file does not change the Python-driver stack. -->
+    <xacro:if value="$(arg use_ros2_control)">
+      <origin xyz="-0.05 0.0 0.05" rpy="0 0 0"/>
+    </xacro:if>
+    <xacro:unless value="$(arg use_ros2_control)">
+      <origin xyz="-0.05 0.0 0.05" rpy="0 3.1415 1.5707"/>
+    </xacro:unless>
   </joint>
 
   <link name="base_footprint"/>
@@ -541,10 +554,7 @@
       <mechanicalReduction>1</mechanicalReduction>
     </actuator>
   </transmission-->
-  <!-- ros2_control (common platform). Off by default so display_R2 / bringup_R2 stay unchanged. -->
-  <xacro:arg name="use_ros2_control" default="false"/>
-  <xacro:arg name="use_mock_hardware" default="false"/>
-  <xacro:arg name="serial_device" default="/dev/myserial"/>
+  <!-- ros2_control block (args declared at the top) -->
   <xacro:if value="$(arg use_ros2_control)">
     <xacro:include filename="$(find yahboomcar_description)/urdf/yahboomcar_R2.ros2_control.xacro"/>
     <xacro:yahboomcar_r2_ros2_control name="YahboomR2System" use_mock_hardware="$(arg use_mock_hardware)" device="$(arg serial_device)"/>

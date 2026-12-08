@@ -2,6 +2,7 @@
 
   Nav2 velocity_smoother -> /cmd_vel_smoothed -> collision_monitor -> /cmd_vel_nav_safe -+
   yahboom_joy_R2 (Joy ON) -> /cmd_vel_joy ----------------------------------------------+-> twist_mux -> /cmd_vel -> driver
+  Nav2 BackUp (behavior_server) -> /cmd_vel_recovery (priority 20) ---------------------+
   slip_stop.py -> /r2_halt (Bool lock, priority 255) -----------------------------------+
 
 Parameters: scripts/params/r2_collision_monitor.yaml, scripts/params/r2_twist_mux.yaml.
@@ -12,7 +13,7 @@ use_camera:=true adds the depth point cloud as a second collision_monitor source
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -22,6 +23,9 @@ def _setup(context, *args, **kwargs):
     cm_yaml = os.path.abspath(os.path.join(params_dir, 'r2_collision_monitor.yaml'))
     mux_yaml = os.path.abspath(os.path.join(params_dir, 'r2_twist_mux.yaml'))
     use_camera = LaunchConfiguration('use_camera').perform(context).lower() in ('1', 'true', 'yes')
+    limit_log = LaunchConfiguration('limit_log').perform(context)
+    watch = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
+                                         'cmd_limit_watch.py'))
 
     cm_params = [cm_yaml]
     if use_camera:
@@ -53,6 +57,9 @@ def _setup(context, *args, **kwargs):
             output='screen',
             parameters=[mux_yaml],
             remappings=[('cmd_vel_out', '/cmd_vel')]),
+        # read-only: logs every clip/stop/source switch (rule: limits leave a log line)
+        ExecuteProcess(cmd=['python3', watch] + (['--out', limit_log] if limit_log else []),
+                       output='screen'),
     ]
 
 
@@ -60,5 +67,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('use_camera', default_value='false',
                               description='add /camera/depth/points to collision_monitor'),
+        DeclareLaunchArgument('limit_log', default_value='',
+                              description='file for cmd_limit_watch.py (LIMIT / MUX / LOCK lines)'),
         OpaqueFunction(function=_setup),
     ])
