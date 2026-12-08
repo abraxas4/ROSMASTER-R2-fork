@@ -43,6 +43,16 @@ pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
 pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
 pkill -f '/tf_to_odom.py' 2>/dev/null || true
 pkill -f '/slip_stop.py' 2>/dev/null || true
+# 2026-12-08 STD_CMD / DRIVER=ros2_control / USE_CAMERA processes (start_saved_map_nav.sh switches)
+pkill -f 'r2_cmd_chain.launch.py' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/twist_mux/twist_mux' 2>/dev/null || true
+pkill -f 'r2_ros2_control_stack.launch.py' 2>/dev/null || true
+pkill -f 'r2_bringup.launch.py' 2>/dev/null || true
+pkill -f 'controller_manager/spawner' 2>/dev/null || true
+pkill -f 'controller_manager/ros2_control_node' 2>/dev/null || true
+pkill -f 'r2_camera.launch.py' 2>/dev/null || true
+pkill -f 'nav2_bringup_r2.launch.py' 2>/dev/null || true
 pkill -f '/log_ackermann_calib.py' 2>/dev/null || true
 # Stop mapping bag first so metadata.yaml is written (record_mapping_bag.sh: kill -TERM <pid>).
 RECORD_STATE="${BAG_ROOT:-/data/bags}/.recording"

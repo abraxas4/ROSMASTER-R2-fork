@@ -1,0 +1,23 @@
+# R2 twist_mux: one publisher on /cmd_vel. Used only with STD_CMD=1.
+#   joystick   : /cmd_vel_joy      (yahboom_joy_R2, only while Joy mode is ON)  priority 100
+#   navigation : /cmd_vel_nav_safe (Nav2 -> velocity_smoother -> collision_monitor) priority 10
+#   lock halt  : /r2_halt (std_msgs/Bool) from slip_stop.py. True blocks every input below 255.
+# twist_mux output is remapped to /cmd_vel in r2_cmd_chain.launch.py.
+# The joystick only publishes while Joy mode is ON, so Nav2 drives again 0.5 s after Joy OFF.
+twist_mux:
+  ros__parameters:
+    use_sim_time: False
+    topics:
+      joystick:
+        topic: cmd_vel_joy
+        timeout: 0.5
+        priority: 100
+      navigation:
+        topic: cmd_vel_nav_safe
+        timeout: 0.5
+        priority: 10
+    locks:
+      halt:
+        topic: r2_halt
+        timeout: 0.0             # no timeout: the lock stays until slip_stop publishes False
+        priority: 255

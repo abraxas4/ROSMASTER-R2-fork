@@ -149,6 +149,15 @@ NAV_DIAG=(
   /local_plan
   /local_costmap/costmap
   /global_costmap/costmap
+  # 2026-12-08 command chain (STD_CMD=1): every stage of the velocity path + halt lock + zones
+  /cmd_vel_nav
+  /cmd_vel_smoothed
+  /cmd_vel_nav_safe
+  /cmd_vel_joy
+  /r2_halt
+  /polygon_stop
+  /polygon_slowdown
+  /ackermann_steering_controller/odometry
 )
 TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}")
 # unique, keep order

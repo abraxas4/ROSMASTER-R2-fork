@@ -1,0 +1,43 @@
+"""Orbbec Astra Plus depth camera for the Python-driver stack (USE_CAMERA=1, DRIVER=python).
+
+Same settings as the use_camera block in yahboom_r2_bringup/launch/r2_bringup.launch.py
+(the ros2_control stack uses that block instead):
+  - publish_tf:=false and static camera frames (the driver's dynamic /tf gave
+    camera_color_frame two parents and the costmap dropped messages, 2026-11-24)
+  - depth 320x240: the 640x480 cloud starved controller_server on the Orin
+URDF owns base_link -> camera_link. Point cloud: /camera/depth/points.
+Depth range of the Astra Pro Plus: 0.6 - 8 m (nothing closer than 0.6 m is seen).
+"""
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import AnyLaunchDescriptionSource
+from launch_ros.actions import Node
+import os
+
+CAM_STATIC = [
+    # parent, child, x, y, z, qx, qy, qz, qw  (values as r2_bringup.launch.py)
+    ('camera_link', 'camera_depth_frame', '0', '0', '0', '0', '0', '0', '1'),
+    ('camera_link', 'camera_color_frame', '-0.001407', '0.024868', '-0.000057',
+     '0.000956', '0.004227', '0.001073', '0.999990'),
+    ('camera_depth_frame', 'camera_depth_optical_frame', '0', '0', '0',
+     '-0.5', '0.5', '-0.5', '0.5'),
+    ('camera_color_frame', 'camera_color_optical_frame', '0', '0', '0',
+     '-0.5', '0.5', '-0.5', '0.5'),
+]
+
+
+def generate_launch_description():
+    actions = [IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(os.path.join(
+            get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
+        launch_arguments={'publish_tf': 'false',
+                          'depth_width': '320', 'depth_height': '240'}.items())]
+    for parent, child, x, y, z, qx, qy, qz, qw in CAM_STATIC:
+        actions.append(Node(
+            package='tf2_ros', executable='static_transform_publisher',
+            name=f'{child}_static_tf',
+            arguments=['--x', x, '--y', y, '--z', z, '--qx', qx, '--qy', qy, '--qz', qz,
+                       '--qw', qw, '--frame-id', parent, '--child-frame-id', child]))
+    return LaunchDescription(actions)

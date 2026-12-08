@@ -3,6 +3,7 @@
 
 #public lib
 import os
+import math
 import time
 import getpass
 import threading
@@ -27,9 +28,25 @@ class JoyTeleop(Node):
 		self.linear_Gear = 1
 		self.angular_Gear = 1
 		
+		# 2026-12-08 (STD_CMD / DRIVER=ros2_control). Defaults keep the old behaviour.
+		#   r2_cmd_vel_topic : output topic. STD_CMD sets /cmd_vel_joy (twist_mux input).
+		#   r2_standard_twist: False = Yahboom form (linear.y = steer, understood only by
+		#                      Ackman_driver_R2.py). True = standard Twist for ros2_control:
+		#                      angular.z = vx * tan(steer) / wheelbase (no steering at vx = 0).
+		self.declare_parameter('r2_cmd_vel_topic', 'cmd_vel')
+		self.declare_parameter('r2_standard_twist', False)
+		self.declare_parameter('r2_steer_max_rad', 0.6)   # yahboom_r2_hardware max_steer
+		self.declare_parameter('r2_wheelbase', 0.235)     # R2 wheelbase [m]
+		cmd_topic = self.get_parameter('r2_cmd_vel_topic').get_parameter_value().string_value or 'cmd_vel'
+		self.standard_twist = self.get_parameter('r2_standard_twist').get_parameter_value().bool_value
+		self.steer_max = self.get_parameter('r2_steer_max_rad').get_parameter_value().double_value
+		self.wheelbase = self.get_parameter('r2_wheelbase').get_parameter_value().double_value
+		self.get_logger().info('cmd topic %s, twist form %s' % (
+			cmd_topic, 'standard (angular.z)' if self.standard_twist else 'Yahboom (linear.y steer)'))
+
 		#create pub
 		self.pub_goal = self.create_publisher(GoalID,"move_base/cancel",10)
-		self.pub_cmdVel = self.create_publisher(Twist,'cmd_vel',  10)
+		self.pub_cmdVel = self.create_publisher(Twist, cmd_topic, 10)
 		self.pub_Buzzer = self.create_publisher(Bool,"Buzzer",  1)
 		self.pub_JoyState = self.create_publisher(Bool,"JoyState",  10)
 		self.pub_RGBLight = self.create_publisher(Int32,"RGBLight" , 10)
@@ -99,7 +116,13 @@ class JoyTeleop(Node):
 		elif ylinear_speed < -self.yspeed_limit: ylinear_speed = -self.yspeed_limit
 		twist = Twist()
 		twist.linear.x = xlinear_speed
-		twist.linear.y = ylinear_speed
+		if self.standard_twist:
+			# stick fraction of the steer lock -> steering angle -> yaw rate (bicycle model)
+			frac = ylinear_speed / self.yspeed_limit if self.yspeed_limit > 0 else 0.0
+			steer = max(-1.0, min(1.0, frac)) * self.steer_max
+			twist.angular.z = xlinear_speed * math.tan(steer) / self.wheelbase
+		else:
+			twist.linear.y = ylinear_speed
 		if self.Joy_active:
 			self.pub_cmdVel.publish(twist)
         

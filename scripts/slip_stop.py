@@ -3,17 +3,27 @@
 
 Compares commanded / MCU wheel travel to TF pose (map, else odom).
 R2 wheel diameter is ~65 mm, so one revolution is ~0.20 m.
+
+Halt output (2026-12-08):
+  R2_CMD_CHAIN unset (legacy): writes /tmp/r2_halt and publishes zero Twist on /cmd_vel.
+  R2_CMD_CHAIN=std           : writes /tmp/r2_halt (the Python driver still honours it) and holds
+                               the twist_mux lock /r2_halt (std_msgs/Bool) True instead of
+                               publishing on /cmd_vel, so twist_mux stays the only /cmd_vel
+                               publisher. rm /tmp/r2_halt (or stop_robot_stack.sh) releases it.
+Board speed: /vel_raw (Python driver) or /ackermann_steering_controller/odometry (ros2_control).
 """
 
 from __future__ import annotations
 
 import math
+import os
 import time
 from collections import deque
 from pathlib import Path
 
 import rclpy
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from std_msgs.msg import Bool
 from rclpy.node import Node
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -40,12 +50,36 @@ class SlipStop(Node):
         self.listener = TransformListener(self.buf, self)
         self.create_subscription(Twist, '/cmd_vel', self._on_cmd, 10)
         self.create_subscription(Twist, '/vel_raw', self._on_board, 10)
+        # ros2_control: MCU-reported speed integrated by ackermann_steering_controller
+        self.create_subscription(
+            Odometry, '/ackermann_steering_controller/odometry', self._on_ctrl_odom, 10)
         # 2026-11-30 operator: in joystick mode the operator decides. Back-and-forth U-turns
         # (+-0.35 m/s) counted commanded speed as wheel travel and halted the robot.
         self.joy_active = False
         self.create_subscription(Bool, '/JoyState', self._on_joy, 10)
-        self.pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.std = os.environ.get('R2_CMD_CHAIN', '') == 'std'
+        self.pub = None if self.std else self.create_publisher(Twist, '/cmd_vel', 10)
+        self.lock_pub = self.create_publisher(Bool, '/r2_halt', 10) if self.std else None
+        self.locked = None
+        self.last_lock_pub = 0.0
+        self.get_logger().info(
+            'halt output: %s' % ('/tmp/r2_halt + twist_mux lock /r2_halt (STD_CMD)' if self.std
+                                 else '/tmp/r2_halt + zero /cmd_vel (legacy)'))
         self.create_timer(0.05, self._tick)
+
+    def _stop_output(self, halted: bool) -> None:
+        """Legacy: zero /cmd_vel while halted. STD: keep the twist_mux lock state published."""
+        if not self.std:
+            if halted:
+                self.pub.publish(Twist())
+            return
+        now = time.monotonic()
+        if halted != self.locked or now - self.last_lock_pub >= 0.5:
+            if halted != self.locked:
+                self.get_logger().warn('twist_mux lock /r2_halt -> %s' % halted)
+            self.lock_pub.publish(Bool(data=halted))
+            self.locked = halted
+            self.last_lock_pub = now
 
     def _on_joy(self, msg: Bool) -> None:
         self.joy_active = bool(msg.data)
@@ -56,6 +90,9 @@ class SlipStop(Node):
 
     def _on_board(self, msg: Twist) -> None:
         self.board_vx = float(msg.linear.x)
+
+    def _on_ctrl_odom(self, msg: Odometry) -> None:
+        self.board_vx = float(msg.twist.twist.linear.x)
 
     def _lookup_pose(self) -> tuple[str, float, float] | None:
         for parent in ('map', 'odom'):
@@ -74,12 +111,14 @@ class SlipStop(Node):
         except OSError:
             pass
         self.get_logger().error('바퀴 슬립 1회전 — 정지')
-        self.pub.publish(Twist())
+        self._stop_output(True)
 
     def _tick(self) -> None:
         if HALT.exists():
-            self.pub.publish(Twist())
+            self._stop_output(True)
             return
+        if self.std:
+            self._stop_output(False)
         now = time.monotonic()
         dt = max(1e-3, min(MAX_DT, now - self.last_t))
         self.last_t = now

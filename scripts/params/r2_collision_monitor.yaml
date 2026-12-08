@@ -1,0 +1,66 @@
+# R2 collision monitor (Nav2 Humble 1.1.18 parameter names). Used only with STD_CMD=1.
+# Replaces the front scan gate inside Ackman_driver_R2.py for Nav2 commands.
+#   in : cmd_vel_smoothed  (velocity_smoother output, see nav2_navigation_r2.launch.py)
+#   out: cmd_vel_nav_safe  (twist_mux "navigation" input, see r2_twist_mux.yaml)
+# The joystick does not pass through here (12-03 decision: operator drives freely).
+#
+# Zones are in base_footprint. Footprint: front x 0.15, rear x -0.13, half width 0.10.
+# Start values copy the field-tested driver gate (front +-28 deg, 0.22-0.30 m from the lidar at
+# x 0.0435 -> about x 0.26-0.34 here, 4+ points). Points closer than 0.22 m to the lidar were
+# floor/mat noise in the gate, so the zones start at x 0.26.
+# Humble polygons ignore the direction of travel. A rear zone would also block forward driving,
+# so there is none. Reversing (BackUp recovery) is checked by behavior_server against the
+# local costmap (simulate_ahead_time) and reports "Collision Ahead".
+# Humble logs every action change, e.g. "Robot to stop due to PolygonStop polygon".
+collision_monitor:
+  ros__parameters:
+    use_sim_time: False
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel_nav_safe"
+    transform_tolerance: 0.5
+    source_timeout: 1.0          # stop if /scan is older than this
+    base_shift_correction: True
+    stop_pub_timeout: 2.0
+    polygons: ["PolygonStop", "PolygonSlow", "FootprintApproach"]
+    PolygonStop:
+      type: "polygon"
+      points: [0.34, 0.14, 0.34, -0.14, 0.26, -0.14, 0.26, 0.14]
+      action_type: "stop"
+      max_points: 3              # 4+ points stop (same as the driver gate)
+      visualize: True
+      polygon_pub_topic: "polygon_stop"
+      enabled: True
+    PolygonSlow:
+      type: "polygon"
+      points: [0.60, 0.20, 0.60, -0.20, 0.26, -0.20, 0.26, 0.20]
+      action_type: "slowdown"
+      max_points: 3
+      slowdown_ratio: 0.5
+      visualize: True
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: True
+    # Direction-aware (simulates the current command, forward or reverse) but uses every point
+    # around the robot, including the near-lidar noise the gate ignored. Off until the noise is
+    # checked on the robot (bag: /scan points inside x 0.15-0.26).
+    FootprintApproach:
+      type: "polygon"
+      action_type: "approach"
+      footprint_topic: "/local_costmap/published_footprint"
+      time_before_collision: 1.0
+      simulation_time_step: 0.1
+      max_points: 3
+      visualize: False
+      enabled: False
+    observation_sources: ["scan"]   # use_camera: r2_collision_monitor_camera.yaml adds "pointcloud"
+    scan:
+      type: "scan"
+      topic: "/scan"
+      enabled: True
+    pointcloud:
+      type: "pointcloud"
+      topic: "/camera/depth/points"
+      min_height: 0.03           # floor noise below this
+      max_height: 0.60
+      enabled: True

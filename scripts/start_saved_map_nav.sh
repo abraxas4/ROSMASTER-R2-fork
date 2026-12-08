@@ -36,6 +36,27 @@ BAG_LOG="/tmp/saved_map_nav_bag.log"
 # 2026-11-30: repo copy of yahboomcar nav.rviz with Frame Rate 1 (map check only; rviz2 used >1 core at 30 fps).
 RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 
+# 2026-12-08 standardisation switches (docs/R2_방향.md). Defaults = the stack before 12-08.
+#   STD_CMD=1          twist_mux + nav2_collision_monitor; one /cmd_vel publisher (twist_mux);
+#                      driver scan gate off; slip halt via twist_mux lock /r2_halt;
+#                      velocity_smoother/AMCL/global-scan values (params/r2_nav_overlay_std.yaml)
+#   CONTROLLER=mppi    Nav2 MPPI (Ackermann) instead of RPP (params/r2_nav_overlay_mppi.yaml)
+#   USE_CAMERA=1       Orbbec depth -> costmaps (VoxelLayer) and collision_monitor
+#   DRIVER=ros2_control yahboom_r2_hardware + ackermann_steering_controller + EKF instead of
+#                      Ackman_driver_R2.py (forces STD_CMD=1). STM32 firmware unchanged.
+STD_CMD="${STD_CMD:-0}"
+CONTROLLER="${CONTROLLER:-rpp}"
+USE_CAMERA="${USE_CAMERA:-0}"
+DRIVER="${DRIVER:-python}"
+case "${CONTROLLER}" in rpp|mppi) ;; *) echo "오류: CONTROLLER=rpp|mppi (${CONTROLLER})" >&2; exit 1;; esac
+case "${DRIVER}" in python|ros2_control) ;; *) echo "오류: DRIVER=python|ros2_control (${DRIVER})" >&2; exit 1;; esac
+if [[ "${DRIVER}" == "ros2_control" && "${STD_CMD}" != "1" ]]; then
+  echo "DRIVER=ros2_control: STD_CMD=1 로 켭니다 (lock /r2_halt 와 표준 Twist 조이스틱이 필요)."
+  STD_CMD=1
+fi
+BASE_NAV_PARAMS="${NAV_PARAMS}"
+_b() { [[ "$1" == "1" ]] && echo true || echo false; }
+
 START_RVIZ=0
 PUBLISH_INITIAL_POSE=0
 MAP_YAML=""
@@ -47,6 +68,8 @@ usage() {
   echo "                          (default: set 2D Pose Estimate in RViz yourself)"
   echo "  --rviz                  start rviz2 with ${RVIZ_CONFIG}"
   echo "  Stop: Ctrl-C or bash ${SCRIPT_DIR}/stop_robot_stack.sh"
+  echo "  Env switches (default = pre-12-08 stack):"
+  echo "    STD_CMD=1 CONTROLLER=mppi USE_CAMERA=1 DRIVER=ros2_control"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -382,6 +405,28 @@ setup_nav_diagnostics() {
 
 setup_nav_diagnostics
 
+# Effective Nav2 params: base file + overlays for the switches. Changed keys are logged.
+FLAGS_LOG="${NAV_LOG_DIR}/flags_${NAV_RUN_TS}.txt"
+{
+  echo "run ${NAV_RUN_TS}"
+  echo "STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+  echo "git $(git -C "${SCRIPT_DIR}/.." rev-parse --short HEAD 2>/dev/null || echo '?') $(git -C "${SCRIPT_DIR}/.." status --porcelain 2>/dev/null | wc -l) uncommitted"
+} > "${FLAGS_LOG}"
+OVERLAYS=()
+[[ "${STD_CMD}" == "1" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_std.yaml")
+[[ "${CONTROLLER}" == "mppi" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_mppi.yaml")
+[[ "${USE_CAMERA}" == "1" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_camera.yaml")
+if (( ${#OVERLAYS[@]} > 0 )); then
+  NAV_PARAMS="${NAV_LOG_DIR}/nav_params_${NAV_RUN_TS}.yaml"
+  if ! python3 "${SCRIPT_DIR}/nav_params_overlay.py" "${BASE_NAV_PARAMS}" "${OVERLAYS[@]}" \
+      -o "${NAV_PARAMS}" --log "${FLAGS_LOG}"; then
+    echo "오류: Nav2 파라미터 합치기 실패 (${FLAGS_LOG})"
+    exit 1
+  fi
+fi
+echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+echo "  스위치 기록: ${FLAGS_LOG}"
+
 echo "[1/4] Lidar + odom (${MAP_LABEL})..."
 echo "  맵: ${MAP_YAML}"
 echo "  파라미터: ${NAV_PARAMS}"
@@ -389,7 +434,15 @@ if ! wait_for_serial_handoff 10; then
   exit 1
 fi
 # 드라이버·라이다를 켭니다. 조이스틱이 잡혀 있으면 로봇이 움직일 수 있습니다.
-ros2 launch "$SCRIPT_DIR/launch/patrol_managed.launch.py" > "${LOC_LOG}" 2>&1 &
+if [[ "${DRIVER}" == "ros2_control" ]]; then
+  echo "  드라이버: ros2_control (yahboom_r2_hardware, STM32 펌웨어 그대로)"
+  ros2 launch "$SCRIPT_DIR/launch/r2_ros2_control_stack.launch.py" \
+    use_camera:="$(_b "${USE_CAMERA}")" > "${LOC_LOG}" 2>&1 &
+else
+  echo "  드라이버: Ackman_driver_R2.py"
+  ros2 launch "$SCRIPT_DIR/launch/patrol_managed.launch.py" \
+    std_cmd:="$(_b "${STD_CMD}")" use_camera:="$(_b "${USE_CAMERA}")" > "${LOC_LOG}" 2>&1 &
+fi
 LOC_PID=$!
 if ! wait_for_topic /scan 25; then
   echo "오류: 라이다(/scan)가 안 올라왔습니다. ${LOC_LOG} 를 보세요."
@@ -408,7 +461,12 @@ echo "[2/4] Nav2 + AMCL frozen map (${MAP_YAML})..."
 # localization + navigation into one container in parallel and can
 # time out load_node when the driver stack is also starting.
 # stdbuf line-buffers the redirected log (stdout is not a tty).
-stdbuf -oL -eL ros2 launch nav2_bringup bringup_launch.py \
+if [[ "${STD_CMD}" == "1" ]]; then
+  NAV2_LAUNCH=("$SCRIPT_DIR/launch/nav2_bringup_r2.launch.py")   # smoother -> cmd_vel_smoothed
+else
+  NAV2_LAUNCH=(nav2_bringup bringup_launch.py)
+fi
+stdbuf -oL -eL ros2 launch "${NAV2_LAUNCH[@]}" \
   map:="${MAP_YAML}" \
   params_file:="${NAV_PARAMS}" \
   use_sim_time:=false \
@@ -456,6 +514,29 @@ fi
 if ! wait_for_lifecycle_active /waypoint_follower 60; then
   tail -20 "${NAV2_LOG}" 2>/dev/null || true
   exit 1
+fi
+
+CMD_CHAIN_PID=""
+if [[ "${STD_CMD}" == "1" ]]; then
+  echo "[2c/4] 속도 명령 체인: collision_monitor + twist_mux..."
+  CMD_LOG="${NAV_LOG_DIR}/cmd_chain_${NAV_RUN_TS}.log"
+  stdbuf -oL -eL ros2 launch "$SCRIPT_DIR/launch/r2_cmd_chain.launch.py" \
+    use_camera:="$(_b "${USE_CAMERA}")" > "${CMD_LOG}" 2>&1 &
+  CMD_CHAIN_PID=$!
+  if ! wait_for_lifecycle_active /collision_monitor 30; then
+    echo "오류: collision_monitor 가 active 가 아닙니다. ${CMD_LOG} 를 보세요."
+    tail -20 "${CMD_LOG}" 2>/dev/null || true
+    exit 1
+  fi
+  if ! wait_for_topic /cmd_vel 10; then
+    echo "WARN: /cmd_vel 토픽이 아직 없습니다 (twist_mux). ${CMD_LOG}"
+  fi
+  # One publisher on /cmd_vel is the point of STD_CMD. Log it for every run.
+  pubs="$(ros2 topic info /cmd_vel 2>/dev/null | awk -F': ' '/Publisher count/{print $2}')"
+  echo "/cmd_vel publisher count: ${pubs:-?} (expected 1: twist_mux)" | tee -a "${FLAGS_LOG}"
+  if [[ "${pubs:-0}" != "1" ]]; then
+    ros2 topic info /cmd_vel --verbose 2>/dev/null | grep -E "Node name|Topic type" | tee -a "${FLAGS_LOG}" || true
+  fi
 fi
 
 echo "[3/4] 녹화 시작 (주행 전에 확인)..."
@@ -523,6 +604,9 @@ echo "  초기 자세는 확인했습니다."
 echo "  Navigation 2 패널 / Nav2 Goal 로 waypoint를 찍으면"
 echo "  로봇이 움직입니다."
 echo "  자동 순찰은 켜져 있지 않습니다."
+echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+echo "  스위치·파라미터 기록: ${FLAGS_LOG}"
+[[ -n "${CMD_CHAIN_PID}" ]] && echo "  명령 체인(twist_mux+collision_monitor): pid ${CMD_CHAIN_PID}, ${CMD_LOG}"
 echo "  정지: Ctrl-C 또는"
 echo "        bash ${SCRIPT_DIR}/stop_robot_stack.sh"
 echo "=============================================="

@@ -1,0 +1,5 @@
+# Added after r2_collision_monitor.yaml by r2_cmd_chain.launch.py when use_camera:=true:
+# the depth point cloud (source "pointcloud", defined in the base file) becomes a second source.
+collision_monitor:
+  ros__parameters:
+    observation_sources: ["scan", "pointcloud"]

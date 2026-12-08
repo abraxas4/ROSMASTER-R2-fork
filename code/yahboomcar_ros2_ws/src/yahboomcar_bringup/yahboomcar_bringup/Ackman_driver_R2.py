@@ -367,6 +367,13 @@ class yahboomcar_driver(Node):
 		self.declare_parameter('gate_near', 0.22)   # below this: floor/mat noise, ignored
 		self.declare_parameter('gate_far', 0.30)    # was 0.42 (~0.27 m bumper gap) -> ~0.15 m
 		self.declare_parameter('gate_in_joy_mode', False)
+		# 2026-12-08: gate_enable false when STD_CMD=1 (patrol_managed.launch.py). Nav2 commands are then
+		# checked by nav2_collision_monitor (scripts/params/r2_collision_monitor.yaml) before twist_mux.
+		self.declare_parameter('gate_enable', True)
+		self.get_logger().info('scan gate %s (gate_enable=%s, near %.2f far %.2f m, in joy mode %s)' % (
+			'ON' if self.get_parameter('gate_enable').value else 'OFF: collision_monitor owns obstacle stops',
+			self.get_parameter('gate_enable').value, self.get_parameter('gate_near').value,
+			self.get_parameter('gate_far').value, self.get_parameter('gate_in_joy_mode').value))
 		self._joy_active = False
 		self.sub_joystate = self.create_subscription(Bool, "JoyState", self._on_joystate, 10)
 		self.sub_RGBLight = self.create_subscription(Int32,"RGBLight",self.RGBLightcallback,100)
@@ -502,7 +509,8 @@ class yahboomcar_driver(Node):
 			return
 		_DRV.mark('halt_check', halt_file_exists=False)
 		reason = ''
-		gate = (not self._joy_active) or bool(self.get_parameter('gate_in_joy_mode').value)
+		gate = bool(self.get_parameter('gate_enable').value) and (
+			(not self._joy_active) or bool(self.get_parameter('gate_in_joy_mode').value))
 		_DRV.gate_info(self, gate, vx)
 		if gate and vx > 0.02 and self._front_hits >= 4:
 			_DRV.mark('front_block', force=True, vx_before=vx, front_hits=self._front_hits)
