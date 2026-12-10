@@ -128,9 +128,10 @@ for info in /camera/color/camera_info /camera/depth/camera_info; do
     CAM_WARN=1
   fi
 done
-if topic_exists /camera/depth/points; then
-  CAMERA_TOPICS+=(/camera/depth/points)
-fi
+# 2026-12-11: /camera/depth/points (raw point cloud, several MB per message) is NOT recorded.
+# A 1 Hz copy would need topic_tools (throttle), which is not installed on this robot
+# (ros2 pkg prefix topic_tools: not found), so no depth points are recorded. Logged on purpose.
+echo "깊이 포인트클라우드(/camera/depth/points): 기록하지 않음 (용량이 크고 topic_tools 가 설치돼 있지 않아 1 Hz 사본도 만들 수 없음)"
 
 if (( CAM_WARN == 1 )); then
   echo "경고: Orbbec(astra) 카메라 영상·camera_info 토픽이 지금 없습니다."
@@ -166,7 +167,13 @@ EKF_DIAG=(
   /imu/data
   /odom_raw
 )
-TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}" "${EKF_DIAG[@]}")
+# 2026-12-11: standard stack (DRIVER=ros2_control) first run: joint states of the controller.
+# /imu/data_raw, /ackermann_steering_controller/odometry, /cmd_vel_smoothed and /cmd_vel_nav_safe are
+# already recorded above (REQUIRED / NAV_DIAG).
+STD_DIAG=(
+  /joint_states
+)
+TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}" "${EKF_DIAG[@]}" "${STD_DIAG[@]}")
 # unique, keep order
 UNIQ=()
 for t in "${TOPICS[@]}"; do
