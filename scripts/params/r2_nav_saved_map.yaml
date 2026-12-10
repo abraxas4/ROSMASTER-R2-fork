@@ -4,6 +4,9 @@
 #     Paths stay ~0.35 m from walls; chosen from the 2026-12-04 planner sweep.
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
 #   - global_costmap footprint_padding: 0.03 -> 0.01
+#   - 2026-12-10: global_costmap track_unknown_space: true (was unset = false, so unmapped
+#     cells loaded as free) and GridBased allow_unknown: true -> false. On 12-10 08:11:23 the
+#     planner routed a 9.39 m detour through an unmapped, physically blocked area.
 # inflation_radius must be at least the inscribed radius (~0.11 m with padding 0.01);
 # costmap_2d treats a smaller value as unsafe.
 # Unchanged: allow_reversing is false; global_costmap still uses static_layer
@@ -217,6 +220,7 @@ global_costmap:
     ros__parameters:
       use_sim_time: False
       footprint_padding: 0.01  # was 0.03 in r2_nav.yaml
+      track_unknown_space: true  # 2026-12-10: keep unmapped cells unknown (default false made them free)
       update_frequency: 1.0
       publish_frequency: 1.0
       global_frame: map
@@ -288,7 +292,7 @@ planner_server:
       downsample_costmap: false
       downsampling_factor: 1
       tolerance: 0.35
-      allow_unknown: true
+      allow_unknown: false  # 2026-12-10: was true; do not plan through unknown (unmapped) cells
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       max_planning_time: 2.5
