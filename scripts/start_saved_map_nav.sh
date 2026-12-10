@@ -56,6 +56,22 @@ if [[ "${DRIVER}" == "ros2_control" && "${STD_CMD}" != "1" ]]; then
   echo "DRIVER=ros2_control: STD_CMD=1 로 켭니다 (lock /r2_halt 와 표준 Twist 조이스틱이 필요)."
   STD_CMD=1
 fi
+# 2026-12-10 EKF params of the Python-driver stack (DRIVER=python only; ros2_control has its own EKF).
+#   default            scripts/params/r2_ekf_python.yaml (copy of the installed ekf_x1_x3.yaml, see its header)
+#   EKF_PARAMS=installed  installed Yahboom ekf_x1_x3.yaml (old behaviour)
+#   EKF_PARAMS=/path.yaml any other file
+EKF_PARAMS="${EKF_PARAMS:-$SCRIPT_DIR/params/r2_ekf_python.yaml}"
+if [[ "${DRIVER}" != "python" ]]; then
+  EKF_DESC="n/a (DRIVER=${DRIVER}: yahboom_r2_bringup config/ekf.yaml)"
+elif [[ "${EKF_PARAMS}" == "installed" ]]; then
+  EKF_DESC="installed Yahboom ekf_x1_x3.yaml (EKF_PARAMS=installed)"
+else
+  if [[ ! -f "${EKF_PARAMS}" ]]; then
+    echo "오류: EKF 설정 파일이 없습니다: ${EKF_PARAMS}" >&2
+    exit 1
+  fi
+  EKF_DESC="${EKF_PARAMS}"
+fi
 BASE_NAV_PARAMS="${NAV_PARAMS}"
 _b() { [[ "$1" == "1" ]] && echo true || echo false; }
 
@@ -72,6 +88,7 @@ usage() {
   echo "  Stop: Ctrl-C or bash ${SCRIPT_DIR}/stop_robot_stack.sh"
   echo "  Env switches (default = pre-12-08 stack):"
   echo "    STD_CMD=1 CONTROLLER=mppi USE_CAMERA=1 DRIVER=ros2_control"
+  echo "  EKF_PARAMS=installed  old Yahboom ekf_x1_x3.yaml (default: params/r2_ekf_python.yaml, DRIVER=python)"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -417,6 +434,7 @@ FLAGS_LOG="${NAV_LOG_DIR}/flags_${NAV_RUN_TS}.txt"
 {
   echo "run ${NAV_RUN_TS}"
   echo "STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+  echo "EKF params: ${EKF_DESC}"
   echo "git $(git -C "${SCRIPT_DIR}/.." rev-parse --short HEAD 2>/dev/null || echo '?') $(git -C "${SCRIPT_DIR}/.." status --porcelain 2>/dev/null | wc -l) uncommitted"
 } > "${FLAGS_LOG}"
 OVERLAYS=()
@@ -437,6 +455,7 @@ python3 "${SCRIPT_DIR}/limits_report.py" --nav-params "${NAV_PARAMS}" \
   || echo "WARN: limits_report.py 실패 (${FLAGS_LOG})"
 echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
 echo "  스위치·제한값 기록: ${FLAGS_LOG}"
+echo "  EKF 파라미터: ${EKF_DESC}"
 
 echo "[1/4] Lidar + odom (${MAP_LABEL})..."
 echo "  맵: ${MAP_YAML}"
@@ -451,8 +470,11 @@ if [[ "${DRIVER}" == "ros2_control" ]]; then
     use_camera:="$(_b "${USE_CAMERA}")" > "${LOC_LOG}" 2>&1 &
 else
   echo "  드라이버: Ackman_driver_R2.py"
+  EKF_LAUNCH_ARGS=()
+  [[ "${EKF_PARAMS}" != "installed" ]] && EKF_LAUNCH_ARGS=(ekf_params:="${EKF_PARAMS}")
   ros2 launch "$SCRIPT_DIR/launch/patrol_managed.launch.py" \
-    std_cmd:="$(_b "${STD_CMD}")" use_camera:="$(_b "${USE_CAMERA}")" > "${LOC_LOG}" 2>&1 &
+    std_cmd:="$(_b "${STD_CMD}")" use_camera:="$(_b "${USE_CAMERA}")" \
+    "${EKF_LAUNCH_ARGS[@]+"${EKF_LAUNCH_ARGS[@]}"}" > "${LOC_LOG}" 2>&1 &
 fi
 LOC_PID=$!
 if ! wait_for_topic /scan 25; then
@@ -633,6 +655,7 @@ echo "  로봇이 움직입니다."
 echo "  자동 순찰은 켜져 있지 않습니다."
 echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
 echo "  스위치·파라미터 기록: ${FLAGS_LOG}"
+echo "  EKF 파라미터: ${EKF_DESC}"
 [[ -n "${CMD_CHAIN_PID}" ]] && echo "  명령 체인(twist_mux+collision_monitor): pid ${CMD_CHAIN_PID}, ${CMD_LOG}, 제한 로그 ${LIMIT_LOG}"
 echo "  정지: Ctrl-C 또는"
 echo "        bash ${SCRIPT_DIR}/stop_robot_stack.sh"

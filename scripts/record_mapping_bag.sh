@@ -160,7 +160,13 @@ NAV_DIAG=(
   /polygon_slowdown
   /ackermann_steering_controller/odometry
 )
-TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}")
+# 2026-12-10: EKF inputs (Madgwick output and wheel odometry), to compare yaw sources afterwards.
+# Both publish RELIABLE, so no QoS override entry is needed.
+EKF_DIAG=(
+  /imu/data
+  /odom_raw
+)
+TOPICS=("${REQUIRED[@]}" "${CAMERA_TOPICS[@]}" "${NAV_DIAG[@]}" "${EKF_DIAG[@]}")
 # unique, keep order
 UNIQ=()
 for t in "${TOPICS[@]}"; do

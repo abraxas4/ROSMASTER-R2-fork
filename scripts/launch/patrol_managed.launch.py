@@ -6,6 +6,9 @@ Launch arguments (start_saved_map_nav.sh passes them; defaults = behaviour befor
                    - Ackman_driver_R2 scan gate off (gate_enable false); collision_monitor takes over
                    - slip_stop.py also publishes the twist_mux lock /r2_halt (R2_CMD_CHAIN=std)
   use_camera:=true Orbbec depth camera (r2_camera.launch.py)
+  ekf_params:=<yaml>  (2026-12-10) lidar + odom chain from r2_python_bringup.launch.py, whose ekf_filter_node
+                   loads this repo yaml instead of the installed Yahboom ekf_x1_x3.yaml.
+                   Empty (default) = installed Yahboom chain, unchanged.
 """
 
 import os
@@ -14,7 +17,8 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
                             IncludeLaunchDescription, LogInfo)
-from launch.conditions import IfCondition, UnlessCondition
+from launch.conditions import (IfCondition, LaunchConfigurationEquals,
+                               LaunchConfigurationNotEquals, UnlessCondition)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import SetParameter
@@ -28,9 +32,20 @@ def generate_launch_description():
     std_cmd = LaunchConfiguration('std_cmd')
     use_camera = LaunchConfiguration('use_camera')
 
+    ekf_params = LaunchConfiguration('ekf_params')
+
     def laser_bringup():
-        return IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([package_launch_path, '/laser_bringup_launch.py']))
+        # ekf_params empty: installed Yahboom chain (unchanged). Otherwise the repo chain that differs
+        # only in the EKF parameter file (r2_python_bringup.launch.py).
+        return GroupAction(scoped=True, actions=[
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource([package_launch_path, '/laser_bringup_launch.py']),
+                condition=LaunchConfigurationEquals('ekf_params', '')),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(os.path.join(script_dir, 'r2_python_bringup.launch.py')),
+                launch_arguments={'ekf_params': ekf_params}.items(),
+                condition=LaunchConfigurationNotEquals('ekf_params', '')),
+        ])
 
     # Legacy: unchanged.
     legacy = GroupAction(condition=UnlessCondition(std_cmd), actions=[laser_bringup()])
@@ -64,6 +79,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('std_cmd', default_value='false'),
         DeclareLaunchArgument('use_camera', default_value='false'),
+        DeclareLaunchArgument('ekf_params', default_value=''),
         legacy,
         std,
         camera,
