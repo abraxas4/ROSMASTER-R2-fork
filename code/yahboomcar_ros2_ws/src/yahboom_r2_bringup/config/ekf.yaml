@@ -30,7 +30,8 @@ ekf_filter_node:
     odom0_queue_size: 10
     odom0_differential: false
     odom0_relative: false
-    odom0_twist_rejection_threshold: 3.0
+    # 2026-12-11: twist rejection removed (default = none). In the Python-driver EKF a 1.542 gate
+    # dropped real turns (12-10 15:41 test: gyro -1.06 rad/s, /odom yaw rate 0).
 
     imu0: /imu/data_raw
     imu0_config: [false, false, false,
@@ -42,7 +43,6 @@ ekf_filter_node:
     imu0_differential: false
     imu0_relative: true
     imu0_remove_gravitational_acceleration: true
-    imu0_twist_rejection_threshold: 3.0
     imu0_linear_acceleration_rejection_threshold: 5.0
 
     use_control: false

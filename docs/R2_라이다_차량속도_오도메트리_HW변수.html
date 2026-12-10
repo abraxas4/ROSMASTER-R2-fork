@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROSMASTER R2 — 라이다·차량 속도·오도메트리: 속도를 정하는 HW 변수</title>
+<style>
+    :root {
+      --bg: #f8f9fb;
+      --card: #ffffff;
+      --text: #1a1d26;
+      --muted: #5c6370;
+      --accent: #2563eb;
+      --accent-light: #dbeafe;
+      --ok: #059669;
+      --ok-bg: #d1fae5;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --err: #dc2626;
+      --err-bg: #fee2e2;
+      --border: #e2e8f0;
+      --code-bg: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.75;
+      color: var(--text);
+      background: var(--bg);
+      margin: 0;
+      padding: 0;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+    header {
+      background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+      color: #fff;
+      padding: 2.5rem 1.5rem;
+      margin-bottom: 2rem;
+      border-radius: 0 0 1rem 1rem;
+    }
+    header h1 { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 700; }
+    header .sub { opacity: 0.9; font-size: 0.95rem; }
+    header .meta { margin-top: 1rem; font-size: 0.85rem; opacity: 0.8; }
+    nav.toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 2rem;
+    }
+    nav.toc h2 { margin: 0 0 0.75rem; font-size: 1rem; color: var(--muted); }
+    nav.toc ol { margin: 0; padding-left: 1.25rem; }
+    nav.toc a { color: var(--accent); text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.5rem 1.75rem;
+      margin-bottom: 1.5rem;
+    }
+    h2 { font-size: 1.35rem; margin: 0 0 1rem; color: #0f172a; border-bottom: 2px solid var(--accent-light); padding-bottom: 0.4rem; }
+    h3 { font-size: 1.1rem; margin: 1.5rem 0 0.75rem; color: #334155; }
+    h4 { font-size: 1rem; margin: 1rem 0 0.5rem; }
+    p { margin: 0.6rem 0; }
+    ul, ol { margin: 0.5rem 0; padding-left: 1.5rem; }
+    li { margin: 0.35rem 0; }
+    code, pre {
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      font-size: 0.88em;
+    }
+    code {
+      background: var(--code-bg);
+      padding: 0.15em 0.4em;
+      border-radius: 0.25rem;
+    }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 1rem 1.25rem;
+      border-radius: 0.5rem;
+      overflow-x: auto;
+      margin: 0.75rem 0;
+    }
+    pre code { background: none; padding: 0; color: inherit; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      margin: 1rem 0;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.6rem 0.75rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f1f5f9; font-weight: 600; }
+    tr:nth-child(even) td { background: #fafbfc; }
+    .box {
+      border-radius: 0.5rem;
+      padding: 1rem 1.25rem;
+      margin: 1rem 0;
+      border-left: 4px solid;
+    }
+    .box-goal { background: var(--accent-light); border-color: var(--accent); }
+    .box-ok { background: var(--ok-bg); border-color: var(--ok); }
+    .box-warn { background: var(--warn-bg); border-color: var(--warn); }
+    .box-err { background: var(--err-bg); border-color: var(--err); }
+    .box strong { display: block; margin-bottom: 0.35rem; }
+    .diagram {
+      background: #f8fafc;
+      border: 1px dashed var(--border);
+      border-radius: 0.5rem;
+      padding: 1rem;
+      font-family: monospace;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre;
+    }
+    /* Architecture overview (CSS boxes — avoids CJK monospace misalignment) */
+    .arch {
+      background: #f8fafc;
+      border: 1px dashed var(--border);
+      border-radius: 0.5rem;
+      padding: 1.25rem 1rem;
+      margin: 1rem 0;
+      overflow-x: auto;
+    }
+    .arch-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      justify-content: center;
+      gap: 0.5rem 0.35rem;
+    }
+    .arch-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 10.5rem;
+      max-width: 14rem;
+      flex: 1 1 10.5rem;
+    }
+    .arch-col-label {
+      text-align: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      margin-bottom: 0.5rem;
+      text-transform: none;
+    }
+    .arch-box {
+      border: 2px solid #94a3b8;
+      border-radius: 0.5rem;
+      background: #fff;
+      padding: 0.65rem 0.75rem;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .arch-box.sensor { border-color: #d97706; background: #fffbeb; }
+    .arch-box.slam   { border-color: #2563eb; background: #eff6ff; }
+    .arch-box.viz    { border-color: #7c3aed; background: #f5f3ff; }
+    .arch-box.nav    { border-color: #059669; background: #ecfdf5; }
+    .arch-box.db {
+      border-color: #64748b;
+      background: #f1f5f9;
+      border-style: dashed;
+      margin-top: 0.65rem;
+      text-align: center;
+      font-size: 0.8rem;
+      flex: 0 0 auto;
+    }
+    .arch-box .title {
+      font-weight: 700;
+      font-size: 0.88rem;
+      margin-bottom: 0.35rem;
+      color: #0f172a;
+    }
+    .arch-box ul {
+      margin: 0;
+      padding-left: 1.1rem;
+      font-size: 0.8rem;
+      color: #334155;
+    }
+    .arch-box li { margin: 0.15rem 0; }
+    .arch-box .out {
+      margin-top: 0.4rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .arch-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #64748b;
+      font-size: 1.35rem;
+      font-weight: 700;
+      flex: 0 0 auto;
+      padding: 0 0.15rem;
+      align-self: center;
+      line-height: 1;
+      user-select: none;
+    }
+    .arch-arrow.down {
+      width: 100%;
+      padding: 0.35rem 0 0;
+      font-size: 1.1rem;
+    }
+    .arch-sinks {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      flex: 1;
+    }
+    @media (max-width: 720px) {
+      .arch-arrow:not(.down) {
+        width: 100%;
+        transform: rotate(90deg);
+        padding: 0.15rem 0;
+      }
+      .arch-col { max-width: none; }
+    }
+    /* Beginner: ROS2 + byte streams */
+    /* --- Isometric 3D cube tower (SVG) --- */
+    .cube3d-wrap {
+      margin: 1.25rem 0 1.5rem;
+      background: linear-gradient(165deg, #eef2ff 0%, #f8fafc 45%, #ecfdf5 100%);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.15rem 0.75rem 1.25rem;
+      overflow: hidden;
+    }
+    .cube3d-wrap .fig-caption {
+      text-align: center;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 0.25rem;
+    }
+    .cube3d-wrap .fig-sub {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 0 0 0.75rem;
+    }
+    .iso-svg {
+      display: block;
+      width: 100%;
+      max-width: 640px;
+      height: auto;
+      margin: 0 auto;
+    }
+    .who-svg {
+      display: block;
+      width: 100%;
+      max-width: 720px;
+      height: auto;
+      margin: 0.5rem auto 0;
+    }
+    .who-wrap {
+      margin: 1.25rem 0 1.5rem;
+      background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 50%, #f0fdf4 100%);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.15rem 0.75rem 1.25rem;
+    }
+    .who-wrap .fig-caption {
+      text-align: center;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 0.25rem;
+    }
+    .who-wrap .fig-sub {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 0 0 0.75rem;
+    }
+    .layer-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      margin: 1rem 0;
+    }
+    .layer {
+      border: 2px solid var(--border);
+      border-radius: 0.6rem;
+      padding: 0.85rem 1rem;
+      background: #fff;
+    }
+    .layer-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.4rem 0.75rem;
+      margin-bottom: 0.4rem;
+    }
+    .layer-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.6rem;
+      height: 1.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #fff;
+      background: #64748b;
+    }
+    .layer-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
+    .layer-wire {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+    .layer p { margin: 0.25rem 0 0; font-size: 0.88rem; color: #334155; }
+    .layer.L1 { border-color: #d97706; background: #fffbeb; }
+    .layer.L1 .layer-num { background: #d97706; }
+    .layer.L2 { border-color: #2563eb; background: #eff6ff; }
+    .layer.L2 .layer-num { background: #2563eb; }
+    .layer.L3 { border-color: #7c3aed; background: #f5f3ff; }
+    .layer.L3 .layer-num { background: #7c3aed; }
+    .layer.L4 { border-color: #059669; background: #ecfdf5; }
+    .layer.L4 .layer-num { background: #059669; }
+    .ros2-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      justify-content: center;
+      gap: 0.45rem;
+      margin: 1rem 0;
+    }
+    .ros2-card {
+      border: 2px solid #94a3b8;
+      border-radius: 0.5rem;
+      background: #fff;
+      padding: 0.7rem 0.85rem;
+      min-width: 8.5rem;
+      max-width: 12rem;
+      flex: 1 1 8.5rem;
+      font-size: 0.84rem;
+    }
+    .ros2-card .title { font-weight: 700; margin-bottom: 0.3rem; color: #0f172a; }
+    .ros2-card.pub { border-color: #2563eb; background: #eff6ff; }
+    .ros2-card.bus { border-color: #64748b; background: #f8fafc; border-style: dashed; text-align: center; }
+    .ros2-card.sub { border-color: #059669; background: #ecfdf5; }
+    .byte-frame {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin: 0.75rem 0 0.35rem;
+      align-items: stretch;
+    }
+    .byte-cell {
+      border: 2px solid #94a3b8;
+      border-radius: 0.4rem;
+      padding: 0.45rem 0.5rem;
+      text-align: center;
+      min-width: 4.2rem;
+      flex: 1 1 4.2rem;
+      background: #fff;
+      font-size: 0.78rem;
+      line-height: 1.35;
+    }
+    .byte-cell .bname {
+      display: block;
+      font-weight: 700;
+      font-size: 0.8rem;
+      color: #0f172a;
+      margin-bottom: 0.15rem;
+    }
+    .byte-cell .bex {
+      display: block;
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      font-size: 0.72rem;
+      color: #475569;
+      word-break: break-all;
+    }
+    .byte-cell.sync { border-color: #dc2626; background: #fef2f2; }
+    .byte-cell.len  { border-color: #d97706; background: #fffbeb; }
+    .byte-cell.cmd  { border-color: #2563eb; background: #eff6ff; }
+    .byte-cell.payload { border-color: #7c3aed; background: #f5f3ff; flex: 2 1 7rem; }
+    .byte-cell.chk  { border-color: #059669; background: #ecfdf5; }
+    .note-mini {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 0.35rem 0 0.75rem;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin: 1rem 0;
+    }
+    @media (max-width: 640px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+    .compare-card {
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      padding: 0.85rem 1rem;
+      background: #fafbfc;
+      font-size: 0.88rem;
+    }
+    .compare-card h4 { margin: 0 0 0.4rem; font-size: 0.92rem; }
+    .compare-card ul { margin: 0.25rem 0 0; padding-left: 1.15rem; }
+    .compare-card li { margin: 0.2rem 0; }
+    .tag {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-weight: 600;
+      margin-right: 0.25rem;
+    }
+    .tag-slam { background: #dbeafe; color: #1d4ed8; }
+    .tag-nav { background: #d1fae5; color: #065f46; }
+    .tag-viz { background: #ede9fe; color: #5b21b6; }
+    .tag-sensor { background: #fef3c7; color: #92400e; }
+    .tag-ros { background: #dbeafe; color: #1e40af; }
+    .tag-hw { background: #ffedd5; color: #9a3412; }
+    .kw-table code {
+      user-select: all;
+      cursor: text;
+      white-space: nowrap;
+    }
+    .kw-table td:first-child { width: 28%; font-weight: 600; }
+    .uml-wrap {
+      margin: 1rem 0;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1rem 0.75rem 1.25rem;
+      overflow-x: auto;
+    }
+    .uml-wrap .fig-caption {
+      text-align: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin: 0 0 0.75rem;
+      color: #0f172a;
+    }
+    .uml-svg { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
+    .plantuml-block {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 1rem 1.15rem;
+      border-radius: 0.5rem;
+      overflow-x: auto;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      margin: 0.75rem 0;
+    }
+    .plantuml-block code { background: none; color: inherit; padding: 0; font-size: inherit; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding: 2rem 0;
+    }
+  </style><style>
+figure{margin:1rem 0 1.5rem;} figcaption ul{margin:.3rem 0;padding-left:1.2rem} figcaption li{margin:.15rem 0;font-size:.95rem;color:#1a1d26;font-weight:600} figcaption{font-size:.88rem;color:#5c6370;margin-top:.4rem;}
+.tag{display:inline-block;font-size:.75rem;padding:.1rem .5rem;border-radius:1rem;margin-left:.4rem;vertical-align:middle}
+.m{background:#d1fae5;color:#065f46}.e{background:#fef3c7;color:#92400e}.x{background:#fee2e2;color:#991b1b}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+</style></head><body>
+<header><div class="wrap" style="padding:0">
+<h1>라이다 · 차량 속도 · 오도메트리(바퀴 엔코더 + IMU)</h1>
+<div class="sub">Nav2 주행 속도를 올릴 때 오차를 묶어 두려면 어떤 HW가 변수인가 — 부품 구입 판단용</div>
+<div class="meta">2026-12-11 · 근거: 12-09·12-10·12-11 주행 녹화 분석, 저장소 설정(커밋 2849647) · <span class="tag m">실측</span> <span class="tag e">추정</span> <span class="tag x">미확인</span></div>
+</div></header>
+<div class="wrap">
+<nav class="toc"><h2>목차</h2><ol>
+<li><a href="#pic">그림: 라이다 한 바퀴 100 ms와 스캔 왜곡</a></li>
+<li><a href="#dia">다이어그램: 데이터 흐름, 타이밍, 구입 판단 순서도, 속도 단계 상태도</a></li>
+<li><a href="#tab">도표: 속도별 왜곡, HW 변수, 실측 결과, 단계별 확인, 필요 부품</a></li>
+<li><a href="#txt">글: 결론과 구입 사양</a></li></ol></nav>
+
+<section id="pic"><h2>1. 그림</h2>
+<h3>1-1. 10 Hz (100 ms) 라이다의 100 ms</h3>
+<figure><svg viewBox="0 0 900 250" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif">
+<defs><marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+<line x1="60" y1="190" x2="860" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+<text x="860" y="215" font-size="12" text-anchor="end" fill="#475569">시간</text>
+<line x1="80" y1="184" x2="80" y2="196" stroke="#334155" stroke-width="2"/><text x="80" y="214" font-size="12" text-anchor="middle">0 ms</text><circle cx="80" cy="110" r="22" fill="#e0e7ff" stroke="#4338ca"/><line x1="80" y1="110" x2="120.0" y2="110.0" stroke="#dc2626" stroke-width="3"/><text x="80" y="155" font-size="12" text-anchor="middle" fill="#4338ca">0° 측정</text><rect x="66.0" y="40" width="28" height="16" rx="4" fill="#1e293b"/><line x1="255" y1="184" x2="255" y2="196" stroke="#334155" stroke-width="2"/><text x="255" y="214" font-size="12" text-anchor="middle">25 ms</text><circle cx="255" cy="110" r="22" fill="#e0e7ff" stroke="#4338ca"/><line x1="255" y1="110" x2="255.0" y2="70.0" stroke="#dc2626" stroke-width="3"/><text x="255" y="155" font-size="12" text-anchor="middle" fill="#4338ca">90° 측정</text><rect x="244.0" y="40" width="28" height="16" rx="4" fill="#1e293b"/><line x1="430" y1="184" x2="430" y2="196" stroke="#334155" stroke-width="2"/><text x="430" y="214" font-size="12" text-anchor="middle">50 ms</text><circle cx="430" cy="110" r="22" fill="#e0e7ff" stroke="#4338ca"/><line x1="430" y1="110" x2="390.0" y2="110.0" stroke="#dc2626" stroke-width="3"/><text x="430" y="155" font-size="12" text-anchor="middle" fill="#4338ca">180° 측정</text><rect x="422.0" y="40" width="28" height="16" rx="4" fill="#1e293b"/><line x1="605" y1="184" x2="605" y2="196" stroke="#334155" stroke-width="2"/><text x="605" y="214" font-size="12" text-anchor="middle">75 ms</text><circle cx="605" cy="110" r="22" fill="#e0e7ff" stroke="#4338ca"/><line x1="605" y1="110" x2="605.0" y2="150.0" stroke="#dc2626" stroke-width="3"/><text x="605" y="155" font-size="12" text-anchor="middle" fill="#4338ca">270° 측정</text><rect x="600.0" y="40" width="28" height="16" rx="4" fill="#1e293b"/><line x1="780" y1="184" x2="780" y2="196" stroke="#334155" stroke-width="2"/><text x="780" y="214" font-size="12" text-anchor="middle">100 ms</text><circle cx="780" cy="110" r="22" fill="#e0e7ff" stroke="#4338ca"/><line x1="780" y1="110" x2="820.0" y2="110.0" stroke="#dc2626" stroke-width="3"/><text x="780" y="155" font-size="12" text-anchor="middle" fill="#4338ca">360° 측정</text><rect x="778.0" y="40" width="28" height="16" rx="4" fill="#1e293b"/><text x="460" y="28" font-size="13" text-anchor="middle" fill="#1e293b">로봇(검은 칸)은 그동안 계속 움직임 (0.5 m/s면 100 ms에 5 cm)</text><line x1="66" y1="66" x2="800" y2="66" stroke="#94a3b8" stroke-dasharray="4 3"/>
+<text x="460" y="242" font-size="13" text-anchor="middle" font-weight="700" fill="#1e293b">10 Hz (100 ms) = 레이저 하나가 100 ms 동안 한 바퀴 돌며 각도마다 하나씩 잼 → 묶어서 "스캔 한 장"으로 보냄</text>
+</svg><figcaption><ul><li>점 하나하나는 정확함</li><li>스캔 "한 장"에는 100 ms 동안의 로봇 움직임이 섞임</li></ul></figcaption></figure>
+<h3>1-2. 움직이면 스캔이 어떻게 휘나</h3>
+<figure><svg viewBox="0 0 1060 300" width="100%" xmlns="http://www.w3.org/2000/svg">
+<g transform="translate(20,40)">
+<text x="120" y="-14" text-anchor="middle" font-size="14" font-weight="700" font-family="Noto Sans KR, Pretendard, sans-serif">① 정지</text>
+<text x="120" y="190+0" dy="208" text-anchor="middle" font-size="12" fill="#475569" font-family="Noto Sans KR, Pretendard, sans-serif">스캔 = 실제 벽</text>
+<rect x="0" y="0" width="240" height="180" fill="none" stroke="#94a3b8" stroke-width="6" opacity="0.35"/>
+<polyline points="240.0,90.0 240.0,87.5 240.0,85.0 240.0,82.5 240.0,79.9 240.0,77.4 240.0,74.9 240.0,72.3 240.0,69.8 240.0,67.2 240.0,64.6 240.0,62.0 240.0,59.4 240.0,56.8 240.0,54.1 240.0,51.4 240.0,48.7 240.0,46.0 240.0,43.2 240.0,40.4 240.0,37.6 240.0,34.7 240.0,31.8 240.0,28.9 240.0,25.9 240.0,22.9 240.0,19.8 240.0,16.6 240.0,13.4 240.0,10.2 240.0,6.9 240.0,3.5 240.0,0.0 234.6,0.0 229.4,0.0 224.5,0.0 219.9,0.0 215.4,0.0 211.2,0.0 207.1,0.0 203.3,0.0 199.5,0.0 196.0,0.0 192.5,0.0 189.2,0.0 186.0,0.0 182.9,0.0 179.9,0.0 177.0,0.0 174.2,0.0 171.5,0.0 168.9,0.0 166.3,0.0 163.8,0.0 161.4,0.0 159.0,0.0 156.7,0.0 154.4,0.0 152.2,0.0 150.1,0.0 148.0,0.0 145.9,0.0 143.9,0.0 141.9,0.0 139.9,0.0 138.0,0.0 136.1,0.0 134.2,0.0 132.4,0.0 130.5,0.0 128.8,0.0 127.0,0.0 125.2,0.0 123.5,0.0 121.8,0.0 120.1,0.0 118.4,0.0 116.8,0.0 115.1,0.0 113.5,0.0 111.9,0.0 110.3,0.0 108.6,0.0 107.1,0.0 105.5,0.0 103.9,0.0 102.3,0.0 100.7,0.0 99.1,0.0 97.6,0.0 96.0,0.0 94.4,0.0 92.9,0.0 91.3,0.0 89.7,0.0 88.1,0.0 86.5,0.0 84.9,0.0 83.4,0.0 81.7,0.0 80.1,0.0 78.5,0.0 76.9,0.0 75.2,0.0 73.6,0.0 71.9,0.0 70.2,0.0 68.5,0.0 66.8,0.0 65.0,0.0 63.2,0.0 61.5,0.0 59.6,0.0 57.8,0.0 55.9,0.0 54.0,0.0 52.1,0.0 50.1,0.0 48.1,0.0 46.1,0.0 44.0,0.0 41.9,0.0 39.8,0.0 37.6,0.0 35.3,0.0 33.0,0.0 30.6,0.0 28.2,0.0 25.7,0.0 23.1,0.0 20.5,0.0 17.8,0.0 15.0,0.0 12.1,0.0 9.1,0.0 6.0,0.0 2.8,0.0 -0.0,0.5 0.0,3.6 0.0,6.5 0.0,9.4 0.0,12.3 0.0,15.0 -0.0,17.7 0.0,20.3 0.0,22.8 0.0,25.2 0.0,27.7 0.0,30.0 0.0,32.3 0.0,34.6 0.0,36.8 0.0,39.0 0.0,41.1 0.0,43.2 0.0,45.2 0.0,47.3 0.0,49.3 0.0,51.2 0.0,53.1 0.0,55.1 0.0,56.9 0.0,58.8 0.0,60.6 0.0,62.5 0.0,64.3 0.0,66.1 0.0,67.8 0.0,69.6 0.0,71.3 0.0,73.1 0.0,74.8 0.0,76.5 0.0,78.2 0.0,79.9 0.0,81.6 0.0,83.3 0.0,85.0 0.0,86.6 0.0,88.3 0.0,90.0 0.0,91.7 0.0,93.4 0.0,95.0 0.0,96.7 0.0,98.4 0.0,100.1 0.0,101.8 0.0,103.5 0.0,105.2 0.0,106.9 0.0,108.7 0.0,110.4 0.0,112.2 0.0,113.9 0.0,115.7 0.0,117.5 0.0,119.4 0.0,121.2 0.0,123.1 0.0,124.9 0.0,126.9 0.0,128.8 0.0,130.7 0.0,132.7 0.0,134.8 0.0,136.8 0.0,138.9 0.0,141.0 0.0,143.2 0.0,145.4 0.0,147.7 0.0,150.0 0.0,152.3 0.0,154.8 0.0,157.2 0.0,159.7 0.0,162.3 0.0,165.0 0.0,167.7 0.0,170.6 0.0,173.5 0.0,176.4 0.0,179.5 2.8,180.0 6.0,180.0 9.1,180.0 12.1,180.0 15.0,180.0 17.8,180.0 20.5,180.0 23.1,180.0 25.7,180.0 28.2,180.0 30.6,180.0 33.0,180.0 35.3,180.0 37.6,180.0 39.8,180.0 41.9,180.0 44.0,180.0 46.1,180.0 48.1,180.0 50.1,180.0 52.1,180.0 54.0,180.0 55.9,180.0 57.8,180.0 59.6,180.0 61.5,180.0 63.2,180.0 65.0,180.0 66.8,180.0 68.5,180.0 70.2,180.0 71.9,180.0 73.6,180.0 75.2,180.0 76.9,180.0 78.5,180.0 80.1,180.0 81.7,180.0 83.4,180.0 84.9,180.0 86.5,180.0 88.1,180.0 89.7,180.0 91.3,180.0 92.9,180.0 94.4,180.0 96.0,180.0 97.6,180.0 99.1,180.0 100.7,180.0 102.3,180.0 103.9,180.0 105.5,180.0 107.1,180.0 108.6,180.0 110.3,180.0 111.9,180.0 113.5,180.0 115.1,180.0 116.8,180.0 118.4,180.0 120.1,180.0 121.8,180.0 123.5,180.0 125.2,180.0 127.0,180.0 128.8,180.0 130.5,180.0 132.4,180.0 134.2,180.0 136.1,180.0 138.0,180.0 139.9,180.0 141.9,180.0 143.9,180.0 145.9,180.0 148.0,180.0 150.1,180.0 152.2,180.0 154.4,180.0 156.7,180.0 159.0,180.0 161.4,180.0 163.8,180.0 166.3,180.0 168.9,180.0 171.5,180.0 174.2,180.0 177.0,180.0 179.9,180.0 182.9,180.0 186.0,180.0 189.2,180.0 192.5,180.0 196.0,180.0 199.5,180.0 203.3,180.0 207.1,180.0 211.2,180.0 215.4,180.0 219.9,180.0 224.5,180.0 229.4,180.0 234.6,180.0 240.0,180.0 240.0,176.5 240.0,173.1 240.0,169.8 240.0,166.6 240.0,163.4 240.0,160.2 240.0,157.1 240.0,154.1 240.0,151.1 240.0,148.2 240.0,145.3 240.0,142.4 240.0,139.6 240.0,136.8 240.0,134.0 240.0,131.3 240.0,128.6 240.0,125.9 240.0,123.2 240.0,120.6 240.0,118.0 240.0,115.4 240.0,112.8 240.0,110.2 240.0,107.7 240.0,105.1 240.0,102.6 240.0,100.1 240.0,97.5 240.0,95.0 240.0,92.5" fill="none" stroke="#2563eb" stroke-width="2.2"/>
+<circle cx="240.0" cy="90.0" r="4" fill="#16a34a"/>
+<circle cx="240.0" cy="92.5" r="4" fill="#dc2626"/>
+<rect x="87.0" y="84.0" width="18" height="12" rx="3" fill="#1e293b"/>
+<polygon points="105.0,86.0 111.0,90.0 105.0,94.0" fill="#1e293b"/>
+</g>
+<g transform="translate(285,40)">
+<text x="120" y="-14" text-anchor="middle" font-size="14" font-weight="700" font-family="Noto Sans KR, Pretendard, sans-serif">② 직진 0.5 m/s (6배 과장)</text>
+<text x="120" y="190+0" dy="208" text-anchor="middle" font-size="12" fill="#475569" font-family="Noto Sans KR, Pretendard, sans-serif">벽이 밀리고 이음매가 벌어짐</text>
+<rect x="0" y="0" width="240" height="180" fill="none" stroke="#94a3b8" stroke-width="6" opacity="0.35"/>
+<polyline points="240.0,90.0 240.0,87.5 239.9,85.0 239.8,82.5 239.8,79.9 239.8,77.4 239.7,74.9 239.7,72.4 239.6,69.8 239.6,67.3 239.5,64.7 239.4,62.1 239.4,59.5 239.3,56.9 239.3,54.3 239.3,51.6 239.2,48.9 239.2,46.2 239.1,43.5 239.0,40.7 239.0,38.0 238.9,35.1 238.9,32.3 238.8,29.4 238.8,26.4 238.8,23.4 238.7,20.4 238.7,17.3 238.6,14.2 238.6,11.0 238.5,7.7 238.4,4.4 238.4,1.0 234.6,0.0 229.4,0.0 224.5,0.0 219.9,0.0 215.4,0.0 211.2,0.0 207.1,0.0 203.3,0.0 199.5,0.0 196.0,0.0 192.5,0.0 189.2,0.0 186.0,0.0 182.9,0.0 179.9,0.0 177.0,0.0 174.2,0.0 171.5,0.0 168.9,0.0 166.3,0.0 163.8,0.0 161.4,0.0 159.0,0.0 156.7,0.0 154.4,0.0 152.2,0.0 150.1,0.0 148.0,0.0 145.9,0.0 143.9,0.0 141.9,0.0 139.9,0.0 138.0,0.0 136.1,0.0 134.2,0.0 132.4,0.0 130.5,0.0 128.8,0.0 127.0,0.0 125.2,0.0 123.5,0.0 121.8,0.0 120.1,0.0 118.4,0.0 116.8,0.0 115.1,0.0 113.5,0.0 111.9,0.0 110.3,0.0 108.6,0.0 107.1,0.0 105.5,0.0 103.9,0.0 102.3,0.0 100.7,0.0 99.1,0.0 97.6,0.0 96.0,0.0 94.4,0.0 92.9,0.0 91.3,0.0 89.7,0.0 88.1,0.0 86.5,0.0 84.9,0.0 83.4,0.0 81.7,0.0 80.1,0.0 78.5,0.0 76.9,0.0 75.2,0.0 73.6,0.0 71.9,0.0 70.2,0.0 68.5,0.0 66.8,0.0 65.0,0.0 63.2,0.0 61.5,0.0 59.6,0.0 57.8,0.0 55.9,0.0 54.0,0.0 52.1,0.0 50.1,0.0 48.1,0.0 46.1,0.0 44.0,0.0 41.9,0.0 39.8,0.0 37.6,0.0 35.3,0.0 33.0,0.0 30.6,0.0 28.2,0.0 25.7,0.0 23.1,0.0 20.5,0.0 17.8,0.0 15.0,0.0 12.1,0.0 9.1,0.0 6.0,0.0 2.8,0.0 -0.5,0.0 -4.0,0.0 -7.0,0.5 -7.0,3.6 -7.0,6.6 -7.1,9.4 -7.1,12.3 -7.2,15.0 -7.3,17.7 -7.3,20.3 -7.4,22.9 -7.4,25.4 -7.4,27.8 -7.5,30.2 -7.5,32.6 -7.6,34.9 -7.6,37.2 -7.7,39.4 -7.7,41.6 -7.8,43.8 -7.9,45.9 -7.9,48.0 -8.0,50.1 -8.0,52.1 -8.1,54.2 -8.1,56.2 -8.1,58.2 -8.2,60.1 -8.2,62.1 -8.3,64.0 -8.3,65.9 -8.4,67.8 -8.5,69.7 -8.5,71.6 -8.6,73.4 -8.6,75.3 -8.6,77.2 -8.7,79.0 -8.7,80.8 -8.8,82.7 -8.8,84.5 -8.9,86.3 -8.9,88.2 -9.0,90.0 -9.1,91.8 -9.1,93.7 -9.1,95.5 -9.2,97.4 -9.3,99.2 -9.3,101.1 -9.3,102.9 -9.4,104.8 -9.4,106.7 -9.5,108.6 -9.6,110.5 -9.6,112.4 -9.7,114.4 -9.7,116.4 -9.8,118.3 -9.8,120.3 -9.8,122.4 -9.9,124.4 -9.9,126.5 -10.0,128.6 -10.0,130.7 -10.1,132.9 -10.2,135.1 -10.2,137.3 -10.3,139.5 -10.3,141.8 -10.3,144.2 -10.4,146.6 -10.5,149.0 -10.5,151.5 -10.5,154.0 -10.6,156.6 -10.7,159.3 -10.7,162.0 -10.8,164.7 -10.8,167.6 -10.9,170.5 -10.9,173.5 -11.0,176.6 -11.0,179.8 -7.5,180.0 -4.0,180.0 -0.5,180.0 2.8,180.0 6.0,180.0 9.1,180.0 12.1,180.0 15.0,180.0 17.8,180.0 20.5,180.0 23.1,180.0 25.7,180.0 28.2,180.0 30.6,180.0 33.0,180.0 35.3,180.0 37.6,180.0 39.8,180.0 41.9,180.0 44.0,180.0 46.1,180.0 48.1,180.0 50.1,180.0 52.1,180.0 54.0,180.0 55.9,180.0 57.8,180.0 59.6,180.0 61.5,180.0 63.2,180.0 65.0,180.0 66.8,180.0 68.5,180.0 70.2,180.0 71.9,180.0 73.6,180.0 75.2,180.0 76.9,180.0 78.5,180.0 80.1,180.0 81.7,180.0 83.4,180.0 84.9,180.0 86.5,180.0 88.1,180.0 89.7,180.0 91.3,180.0 92.9,180.0 94.4,180.0 96.0,180.0 97.6,180.0 99.1,180.0 100.7,180.0 102.3,180.0 103.9,180.0 105.5,180.0 107.1,180.0 108.6,180.0 110.3,180.0 111.9,180.0 113.5,180.0 115.1,180.0 116.8,180.0 118.4,180.0 120.1,180.0 121.8,180.0 123.5,180.0 125.2,180.0 127.0,180.0 128.8,180.0 130.5,180.0 132.4,180.0 134.2,180.0 136.1,180.0 138.0,180.0 139.9,180.0 141.9,180.0 143.9,180.0 145.9,180.0 148.0,180.0 150.1,180.0 152.2,180.0 154.4,180.0 156.7,180.0 159.0,180.0 161.4,180.0 163.8,180.0 166.3,180.0 168.9,180.0 171.5,180.0 174.2,180.0 177.0,180.0 179.9,180.0 182.9,180.0 186.0,180.0 189.2,180.0 192.5,180.0 196.0,180.0 199.5,180.0 203.3,180.0 207.1,180.0 211.2,180.0 215.4,180.0 219.9,180.0 223.8,179.5 223.7,176.1 223.7,172.9 223.6,169.7 223.6,166.6 223.5,163.6 223.4,160.6 223.4,157.7 223.4,154.9 223.3,152.1 223.2,149.3 223.2,146.6 223.2,144.0 223.1,141.4 223.0,138.8 223.0,136.2 222.9,133.7 222.9,131.2 222.9,128.8 222.8,126.4 222.8,124.0 222.7,121.6 222.7,119.2 222.6,116.9 222.6,114.6 222.5,112.3 222.4,110.0 222.4,107.8 222.3,105.5 222.3,103.3 222.2,101.0 222.2,98.8 222.2,96.6 222.1,94.4 222.0,92.2" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+<circle cx="240.0" cy="90.0" r="4" fill="#16a34a"/>
+<circle cx="222.0" cy="92.2" r="4" fill="#dc2626"/>
+<rect x="87.0" y="84.0" width="18" height="12" rx="3" fill="#94a3b8"/>
+<polygon points="105.0,86.0 111.0,90.0 105.0,94.0" fill="#94a3b8"/>
+<rect x="105.0" y="84.0" width="18" height="12" rx="3" fill="#1e293b"/>
+<polygon points="123.0,86.0 129.0,90.0 123.0,94.0" fill="#1e293b"/>
+</g>
+<g transform="translate(550,40)">
+<text x="120" y="-14" text-anchor="middle" font-size="14" font-weight="700" font-family="Noto Sans KR, Pretendard, sans-serif">③ 제자리 회전 60°/s</text>
+<text x="120" y="190+0" dy="208" text-anchor="middle" font-size="12" fill="#475569" font-family="Noto Sans KR, Pretendard, sans-serif">한 장이 6° 비틀림</text>
+<rect x="0" y="0" width="240" height="180" fill="none" stroke="#94a3b8" stroke-width="6" opacity="0.35"/>
+<polyline points="240.0,90.0 240.0,87.5 240.0,85.0 240.0,82.5 240.0,79.9 240.0,77.4 240.0,74.9 240.0,72.3 240.0,69.8 240.1,67.2 240.1,64.6 240.1,62.0 240.1,59.4 240.1,56.7 240.1,54.1 240.2,51.4 240.2,48.7 240.2,45.9 240.2,43.1 240.3,40.3 240.3,37.5 240.3,34.6 240.4,31.7 240.4,28.7 240.5,25.7 240.5,22.6 240.5,19.5 240.6,16.3 240.6,13.1 240.7,9.8 240.7,6.4 240.8,3.0 237.9,1.3 232.6,1.3 227.5,1.3 222.7,1.3 218.1,1.3 213.8,1.3 209.6,1.3 205.6,1.2 201.8,1.2 198.1,1.2 194.6,1.2 191.2,1.2 188.0,1.2 184.8,1.2 181.8,1.1 178.9,1.1 176.0,1.1 173.3,1.1 170.6,1.1 168.0,1.1 165.5,1.0 163.0,1.0 160.7,1.0 158.3,1.0 156.1,1.0 153.8,0.9 151.7,0.9 149.5,0.9 147.5,0.9 145.4,0.9 143.4,0.8 141.4,0.8 139.5,0.8 137.6,0.8 135.7,0.7 133.9,0.7 132.1,0.7 130.3,0.7 128.5,0.6 126.8,0.6 125.1,0.6 123.3,0.6 121.7,0.5 120.0,0.5 118.3,0.5 116.7,0.4 115.0,0.4 113.4,0.4 111.8,0.3 110.2,0.3 108.6,0.3 107.0,0.2 105.4,0.2 103.9,0.2 102.3,0.1 100.7,0.1 99.1,0.1 97.6,0.0 96.0,-0.0 94.4,-0.1 92.9,-0.1 91.3,-0.2 89.7,-0.2 88.1,-0.3 86.5,-0.3 84.9,-0.3 83.3,-0.4 81.7,-0.5 80.0,-0.5 78.4,-0.6 76.7,-0.6 75.1,-0.7 73.4,-0.7 71.7,-0.8 70.0,-0.8 68.2,-0.9 66.4,-1.0 64.7,-1.0 62.8,-1.1 61.0,-1.2 59.1,-1.2 57.2,-1.3 55.3,-1.4 53.3,-1.5 51.3,-1.6 49.3,-1.6 47.2,-1.7 45.1,-1.8 42.9,-1.9 40.7,-2.0 38.4,-2.1 36.1,-2.2 33.7,-2.3 31.3,-2.4 28.8,-2.5 26.2,-2.6 23.5,-2.8 20.8,-2.9 17.9,-3.0 15.0,-3.2 12.0,-3.3 8.9,-3.4 5.6,-3.6 3.6,-2.4 3.5,0.6 3.4,3.6 3.3,6.5 3.2,9.3 3.1,12.0 3.0,14.7 2.9,17.3 2.8,19.8 2.8,22.3 2.7,24.7 2.6,27.0 2.5,29.3 2.4,31.5 2.4,33.7 2.3,35.9 2.2,38.0 2.1,40.1 2.0,42.1 2.0,44.1 1.9,46.1 1.8,48.1 1.7,50.0 1.7,51.9 1.6,53.8 1.5,55.6 1.4,57.4 1.3,59.2 1.3,61.0 1.2,62.8 1.1,64.6 1.0,66.3 1.0,68.1 0.9,69.8 0.8,71.5 0.7,73.2 0.6,74.9 0.6,76.6 0.5,78.3 0.4,80.0 0.3,81.6 0.2,83.3 0.1,85.0 0.0,86.6 -0.0,88.3 -0.1,90.0 -0.2,91.7 -0.3,93.4 -0.4,95.1 -0.5,96.7 -0.6,98.5 -0.7,100.2 -0.8,101.9 -0.9,103.6 -1.0,105.4 -1.1,107.1 -1.2,108.9 -1.3,110.7 -1.4,112.5 -1.5,114.3 -1.6,116.2 -1.8,118.0 -1.9,119.9 -2.0,121.8 -2.1,123.8 -2.2,125.8 -2.4,127.8 -2.5,129.8 -2.6,131.9 -2.8,134.0 -2.9,136.1 -3.1,138.3 -3.2,140.6 -3.4,142.8 -3.5,145.2 -3.7,147.6 -3.9,150.0 -4.0,152.5 -4.2,155.1 -4.4,157.7 -4.6,160.4 -4.8,163.2 -5.0,166.1 -5.2,169.1 -5.4,172.1 -3.9,173.8 -0.6,174.0 2.5,174.1 5.6,174.3 8.5,174.5 11.4,174.6 14.1,174.8 16.8,175.0 19.4,175.1 21.9,175.3 24.3,175.4 26.7,175.5 29.1,175.7 31.3,175.8 33.6,176.0 35.7,176.1 37.8,176.2 39.9,176.3 42.0,176.5 44.0,176.6 45.9,176.7 47.9,176.8 49.8,177.0 51.6,177.1 53.5,177.2 55.3,177.3 57.1,177.4 58.8,177.6 60.6,177.7 62.3,177.8 64.0,177.9 65.7,178.0 67.4,178.1 69.0,178.3 70.7,178.4 72.3,178.5 73.9,178.6 75.5,178.7 77.1,178.8 78.7,179.0 80.3,179.1 81.9,179.2 83.4,179.3 85.0,179.4 86.6,179.5 88.2,179.7 89.7,179.8 91.3,179.9 92.9,180.0 94.4,180.2 96.0,180.3 97.6,180.4 99.2,180.5 100.8,180.7 102.3,180.8 104.0,180.9 105.6,181.1 107.2,181.2 108.8,181.3 110.5,181.5 112.2,181.6 113.8,181.8 115.5,181.9 117.3,182.1 119.0,182.2 120.7,182.4 122.5,182.5 124.3,182.7 126.2,182.9 128.0,183.0 129.9,183.2 131.8,183.4 133.8,183.5 135.8,183.7 137.8,183.9 139.9,184.1 142.0,184.3 144.2,184.5 146.4,184.7 148.6,184.9 150.9,185.1 153.3,185.4 155.7,185.6 158.2,185.9 160.8,186.1 163.5,186.4 166.2,186.6 169.0,186.9 171.9,187.2 174.9,187.5 178.1,187.8 181.3,188.1 184.6,188.4 188.1,188.8 191.7,189.1 195.5,189.5 199.5,189.9 203.6,190.3 207.9,190.8 212.4,191.2 217.2,191.7 222.2,192.2 227.5,192.8 231.0,191.8 231.3,188.3 231.6,185.0 231.9,181.7 232.2,178.5 232.5,175.3 232.8,172.2 233.0,169.1 233.3,166.1 233.6,163.2 233.9,160.2 234.1,157.4 234.4,154.5 234.6,151.7 234.9,149.0 235.2,146.2 235.4,143.5 235.7,140.8 235.9,138.2 236.2,135.5 236.4,132.9 236.7,130.3 236.9,127.8 237.2,125.2 237.4,122.7 237.7,120.1 237.9,117.6 238.2,115.1 238.4,112.6 238.7,110.1 239.0,107.6 239.2,105.1 239.5,102.6 239.7,100.1 240.0,97.5 240.3,95.0 240.5,92.5" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+<circle cx="240.0" cy="90.0" r="4" fill="#16a34a"/>
+<circle cx="240.5" cy="92.5" r="4" fill="#dc2626"/>
+<rect x="87.0" y="84.0" width="18" height="12" rx="3" fill="#1e293b"/>
+<polygon points="105.0,86.0 111.0,90.0 105.0,94.0" fill="#1e293b"/>
+</g>
+<g transform="translate(815,40)">
+<text x="120" y="-14" text-anchor="middle" font-size="14" font-weight="700" font-family="Noto Sans KR, Pretendard, sans-serif">④ ②를 오도메트리로 보정</text>
+<text x="120" y="190+0" dy="208" text-anchor="middle" font-size="12" fill="#475569" font-family="Noto Sans KR, Pretendard, sans-serif">각 점을 잰 시각의 위치로 되돌림</text>
+<rect x="0" y="0" width="240" height="180" fill="none" stroke="#94a3b8" stroke-width="6" opacity="0.35"/>
+<polyline points="240.0,90.0 240.0,87.5 240.0,85.0 240.0,82.5 240.0,79.9 240.0,77.4 240.0,74.9 240.0,72.4 240.0,69.8 240.0,67.3 240.0,64.7 240.0,62.1 240.0,59.5 240.0,56.9 240.0,54.3 240.0,51.6 240.0,48.9 240.0,46.2 240.0,43.5 240.0,40.7 240.0,38.0 240.0,35.1 240.0,32.3 240.0,29.4 240.0,26.4 240.0,23.4 240.0,20.4 240.0,17.3 240.0,14.2 240.0,11.0 240.0,7.7 240.0,4.4 240.0,1.0 236.2,0.0 231.1,0.0 226.3,0.0 221.7,0.0 217.3,0.0 213.1,0.0 209.1,0.0 205.3,0.0 201.6,0.0 198.1,0.0 194.7,0.0 191.4,0.0 188.2,0.0 185.2,0.0 182.3,0.0 179.4,0.0 176.7,0.0 174.0,0.0 171.4,0.0 168.9,0.0 166.5,0.0 164.1,0.0 161.8,0.0 159.5,0.0 157.3,0.0 155.1,0.0 153.0,0.0 151.0,0.0 148.9,0.0 147.0,0.0 145.0,0.0 143.1,0.0 141.2,0.0 139.4,0.0 137.6,0.0 135.8,0.0 134.0,0.0 132.3,0.0 130.5,0.0 128.8,0.0 127.2,0.0 125.5,0.0 123.9,0.0 122.2,0.0 120.6,0.0 119.0,0.0 117.4,0.0 115.9,0.0 114.3,0.0 112.7,0.0 111.2,0.0 109.7,0.0 108.1,0.0 106.6,0.0 105.1,0.0 103.5,0.0 102.0,0.0 100.5,0.0 99.0,0.0 97.5,0.0 95.9,0.0 94.4,0.0 92.9,0.0 91.3,0.0 89.8,0.0 88.3,0.0 86.7,0.0 85.1,0.0 83.6,0.0 82.0,0.0 80.4,0.0 78.8,0.0 77.1,0.0 75.5,0.0 73.8,0.0 72.2,0.0 70.5,0.0 68.7,0.0 67.0,0.0 65.2,0.0 63.4,0.0 61.6,0.0 59.8,0.0 57.9,0.0 56.0,0.0 54.0,0.0 52.1,0.0 50.0,0.0 48.0,0.0 45.9,0.0 43.7,0.0 41.5,0.0 39.2,0.0 36.9,0.0 34.5,0.0 32.1,0.0 29.6,0.0 27.0,0.0 24.3,0.0 21.6,0.0 18.7,0.0 15.8,0.0 12.8,0.0 9.6,0.0 6.3,0.0 2.9,0.0 -0.0,0.5 0.0,3.6 0.0,6.6 0.0,9.4 0.0,12.3 0.0,15.0 0.0,17.7 0.0,20.3 0.0,22.9 0.0,25.4 0.0,27.8 0.0,30.2 0.0,32.6 0.0,34.9 0.0,37.2 0.0,39.4 0.0,41.6 0.0,43.8 0.0,45.9 0.0,48.0 0.0,50.1 0.0,52.1 0.0,54.2 0.0,56.2 0.0,58.2 0.0,60.1 0.0,62.1 0.0,64.0 0.0,65.9 0.0,67.8 0.0,69.7 0.0,71.6 0.0,73.4 0.0,75.3 0.0,77.2 0.0,79.0 0.0,80.8 0.0,82.7 0.0,84.5 0.0,86.3 0.0,88.2 0.0,90.0 0.0,91.8 0.0,93.7 0.0,95.5 0.0,97.4 0.0,99.2 0.0,101.1 0.0,102.9 0.0,104.8 0.0,106.7 0.0,108.6 0.0,110.5 0.0,112.4 0.0,114.4 0.0,116.4 0.0,118.3 0.0,120.3 0.0,122.4 0.0,124.4 0.0,126.5 0.0,128.6 0.0,130.7 0.0,132.9 0.0,135.1 0.0,137.3 0.0,139.5 0.0,141.8 0.0,144.2 0.0,146.6 0.0,149.0 0.0,151.5 0.0,154.0 -0.0,156.6 -0.0,159.3 0.0,162.0 -0.0,164.7 -0.0,167.6 0.0,170.5 -0.0,173.5 0.0,176.6 0.0,179.8 3.5,180.0 7.1,180.0 10.6,180.0 14.0,180.0 17.2,180.0 20.4,180.0 23.4,180.0 26.4,180.0 29.2,180.0 32.0,180.0 34.7,180.0 37.3,180.0 39.8,180.0 42.3,180.0 44.7,180.0 47.1,180.0 49.4,180.0 51.7,180.0 53.9,180.0 56.0,180.0 58.2,180.0 60.2,180.0 62.3,180.0 64.3,180.0 66.3,180.0 68.2,180.0 70.1,180.0 72.0,180.0 73.9,180.0 75.7,180.0 77.6,180.0 79.4,180.0 81.1,180.0 82.9,180.0 84.6,180.0 86.4,180.0 88.1,180.0 89.8,180.0 91.5,180.0 93.1,180.0 94.8,180.0 96.5,180.0 98.1,180.0 99.7,180.0 101.4,180.0 103.0,180.0 104.6,180.0 106.3,180.0 107.9,180.0 109.5,180.0 111.1,180.0 112.7,180.0 114.4,180.0 116.0,180.0 117.6,180.0 119.3,180.0 120.9,180.0 122.5,180.0 124.2,180.0 125.9,180.0 127.5,180.0 129.2,180.0 130.9,180.0 132.6,180.0 134.4,180.0 136.1,180.0 137.9,180.0 139.6,180.0 141.4,180.0 143.3,180.0 145.1,180.0 147.0,180.0 148.9,180.0 150.8,180.0 152.7,180.0 154.7,180.0 156.7,180.0 158.8,180.0 160.8,180.0 163.0,180.0 165.1,180.0 167.3,180.0 169.6,180.0 171.9,180.0 174.3,180.0 176.7,180.0 179.2,180.0 181.7,180.0 184.3,180.0 187.0,180.0 189.8,180.0 192.6,180.0 195.6,180.0 198.6,180.0 201.7,180.0 205.0,180.0 208.4,180.0 211.9,180.0 215.5,180.0 219.3,180.0 223.2,180.0 227.3,180.0 231.6,180.0 236.1,180.0 240.0,179.5 240.0,176.1 240.0,172.9 240.0,169.7 240.0,166.6 240.0,163.6 240.0,160.6 240.0,157.7 240.0,154.9 240.0,152.1 240.0,149.3 240.0,146.6 240.0,144.0 240.0,141.4 240.0,138.8 240.0,136.2 240.0,133.7 240.0,131.2 240.0,128.8 240.0,126.4 240.0,124.0 240.0,121.6 240.0,119.2 240.0,116.9 240.0,114.6 240.0,112.3 240.0,110.0 240.0,107.8 240.0,105.5 240.0,103.3 240.0,101.0 240.0,98.8 240.0,96.6 240.0,94.4 240.0,92.2" fill="none" stroke="#059669" stroke-width="2.2"/>
+<circle cx="240.0" cy="90.0" r="4" fill="#16a34a"/>
+<circle cx="240.0" cy="92.2" r="4" fill="#dc2626"/>
+<rect x="105.0" y="84.0" width="18" height="12" rx="3" fill="#1e293b"/>
+<polygon points="123.0,86.0 129.0,90.0 123.0,94.0" fill="#1e293b"/>
+</g>
+<g font-family="Noto Sans KR, Pretendard, sans-serif" font-size="12"><circle cx="400" cy="290" r="4" fill="#16a34a"/><text x="408" y="294">첫 점 (0 ms)</text>
+<circle cx="500" cy="290" r="4" fill="#dc2626"/><text x="508" y="294">마지막 점 (100 ms)</text>
+<rect x="650" y="284" width="18" height="12" fill="none" stroke="#94a3b8" stroke-width="5" opacity=".4"/><text x="676" y="294">실제 벽</text></g>
+</svg><figcaption><ul><li>②는 6배 과장 (실제 0.5 m/s → 5 cm)</li><li>핵심: 움직여도 됨. 100 ms 동안의 움직임을 알면 보정 가능 (④)</li></ul></figcaption></figure>
+<h3>1-3. 속도에 관련된 R2 부품</h3>
+<figure><svg viewBox="0 0 900 380" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif" font-size="13">
+<rect x="260" y="60" width="380" height="250" rx="30" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="450" y="50" text-anchor="middle" font-weight="700">R2 위에서 본 그림 (앞 = 오른쪽)</text>
+<!-- wheels -->
+<rect x="285" y="30" width="70" height="34" rx="8" fill="#334155"/><rect x="285" y="306" width="70" height="34" rx="8" fill="#334155"/>
+<rect x="545" y="30" width="70" height="34" rx="8" fill="#334155" transform="rotate(-12 580 47)"/><rect x="545" y="306" width="70" height="34" rx="8" fill="#334155" transform="rotate(-12 580 323)"/>
+<!-- lidar -->
+<circle cx="470" cy="185" r="42" fill="#e0e7ff" stroke="#4338ca" stroke-width="3"/><text x="470" y="182" text-anchor="middle" fill="#3730a3" font-weight="700">라이다</text><text x="470" y="199" text-anchor="middle" fill="#3730a3" font-size="10">4ROS 10 Hz</text><text x="470" y="212" text-anchor="middle" fill="#3730a3" font-size="10">(100 ms)</text>
+<!-- board -->
+<rect x="300" y="150" width="110" height="72" rx="6" fill="#dcfce7" stroke="#15803d" stroke-width="2"/><text x="355" y="178" text-anchor="middle" fill="#14532d" font-weight="700">STM32 보드</text><text x="355" y="196" text-anchor="middle" fill="#14532d" font-size="11">IMU 내장</text><text x="355" y="210" text-anchor="middle" fill="#14532d" font-size="11">25 Hz (40 ms) 보고</text>
+<!-- camera -->
+<rect x="600" y="160" width="40" height="50" rx="4" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="690" y="182" fill="#92400e" font-weight="700">깊이 카메라</text><text x="690" y="200" fill="#92400e" font-size="11">0.6 m 안쪽은 못 봄</text>
+<!-- callouts -->
+<line x1="320" y1="47" x2="160" y2="47" stroke="#64748b"/><text x="20" y="40" fill="#0f172a" font-weight="700">뒷바퀴 모터 ×2</text><text x="20" y="58" fill="#475569" font-size="11">엔코더 있음 · 지금은 안 씀</text>
+<line x1="580" y1="47" x2="740" y2="47" stroke="#64748b"/><text x="745" y="40" fill="#0f172a" font-weight="700">앞바퀴 조향 서보</text><text x="745" y="58" fill="#475569" font-size="11">조향각 보고 (보정 0.90)</text>
+<rect x="300" y="235" width="110" height="50" rx="6" fill="#e2e8f0" stroke="#475569" stroke-width="2"/><text x="355" y="265" text-anchor="middle" font-weight="700" fill="#1e293b">Jetson</text><line x1="300" y1="260" x2="160" y2="260" stroke="#64748b"/><text x="20" y="250" fill="#0f172a" font-weight="700">Jetson</text><text x="20" y="268" fill="#475569" font-size="11">ROS 2 · EKF · AMCL · Nav2</text>
+<text x="450" y="368" text-anchor="middle" fill="#475569">오도메트리 = 바퀴(엔코더·조향각) + IMU(자이로) → EKF로 합침</text>
+</svg><figcaption><ul><li>오도메트리 = 바퀴 + IMU → EKF</li><li>라이다 = 지도와 맞춰 위치를 바로잡음</li></ul></figcaption></figure>
+</section>
+
+<section id="dia"><h2>2. 다이어그램</h2>
+<p style="font-size:.88rem;color:#5c6370">표기법: 배치도·타이밍도·상태도는 UML 2.5, 순서도는 ISO 5807을 따릅니다. «device»·«executionEnvironment»·«component»는 UML 표준 표시(스테레오타입)입니다. 색과 점선은 읽기 쉽게 더한 보조 표기입니다.</p>
+<h3>2-1. 배치도: 데이터 흐름과 주기 (UML Deployment Diagram)</h3>
+<figure><svg viewBox="0 0 1000 600" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif" font-size="13">
+<defs><marker id="a2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+<rect x="8" y="40" width="262" height="470" rx="10" fill="none" stroke="#15803d" stroke-width="1" stroke-opacity=".45" stroke-dasharray="6 5"/>
+<text x="18" y="60" font-weight="700" fill="#15803d" fill-opacity=".8">로봇 HW (실물 부품 · 바꿀 수 있는 변수)</text>
+<rect x="285" y="40" width="707" height="470" rx="10" fill="#fafbfc" stroke="#475569" stroke-width="1" stroke-opacity=".45" stroke-dasharray="6 5"/>
+<text x="297" y="60" font-weight="700" fill="#475569" fill-opacity=".8">«device» Jetson (로봇에 실린 컴퓨터)</text>
+<rect x="295" y="68" width="687" height="434" rx="10" fill="none" stroke="#7c3aed" stroke-width="1" stroke-opacity=".45" stroke-dasharray="6 5"/>
+<text x="307" y="88" font-weight="700" fill="#7c3aed" fill-opacity=".8">«executionEnvironment» Ubuntu 22.04 (운영체제)</text>
+<rect x="305" y="96" width="667" height="398" rx="10" fill="#fff" stroke="#2563eb" stroke-width="1" stroke-opacity=".45" stroke-dasharray="6 5"/>
+<text x="317" y="113" font-size="11" font-weight="700" fill="#2563eb" fill-opacity=".8">«executionEnvironment» ROS 2 Humble</text>
+<rect x="18" y="130" width="122" height="52" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/><text x="79.0" y="150.0" text-anchor="middle" font-weight="700" fill="#0f172a">바퀴 엔코더·조향</text><text x="79.0" y="170.0" text-anchor="middle" font-size="11" fill="#475569">모터 축 · 서보</text>
+<rect x="18" y="205" width="122" height="52" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/><text x="79.0" y="225.0" text-anchor="middle" font-weight="700" fill="#0f172a">IMU 자이로</text><text x="79.0" y="245.0" text-anchor="middle" font-size="11" fill="#475569">보드 내장</text>
+<rect x="165" y="120" width="85" height="150" rx="8" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="207" y="140" text-anchor="middle" font-size="10" fill="#475569">«device»</text><text x="207" y="160" text-anchor="middle" font-weight="700">STM32</text><text x="207" y="177" text-anchor="middle" font-weight="700">MCU</text>
+<text x="207" y="202" text-anchor="middle" font-size="10" fill="#475569">자체 펌웨어</text><text x="207" y="215" text-anchor="middle" font-size="10" fill="#475569">(ROS 아님)</text>
+<text x="207" y="235" text-anchor="middle" font-size="10" fill="#475569">모터·서보 구동</text>
+<line x1="140" y1="156" x2="165" y2="160" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><line x1="140" y1="231" x2="165" y2="226" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<text x="135" y="290" text-anchor="middle" font-size="10" fill="#b45309">초록 칸 → MCU: 보드 안 배선,</text><text x="135" y="303" text-anchor="middle" font-size="10" fill="#b45309">읽는 주기 미확인 (펌웨어 내부)</text>
+<rect x="18" y="320" width="122" height="52" rx="8" fill="#e0e7ff" stroke="#4338ca" stroke-width="2"/><text x="79.0" y="340.0" text-anchor="middle" font-weight="700" fill="#0f172a">라이다</text><text x="79.0" y="360.0" text-anchor="middle" font-size="11" fill="#475569">YDLIDAR 4ROS</text>
+<rect x="18" y="430" width="122" height="52" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="79.0" y="450.0" text-anchor="middle" font-weight="700" fill="#0f172a">깊이 카메라</text><text x="79.0" y="470.0" text-anchor="middle" font-size="11" fill="#475569">Astra Plus</text>
+<rect x="330" y="135" width="165" height="66" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/><text x="412.5" y="157" text-anchor="middle" font-weight="700">차량 드라이버 노드</text><text x="412.5" y="175" text-anchor="middle" font-size="11" fill="#475569">Ackman_driver_R2 · base_node</text><text x="412.5" y="192" text-anchor="middle" font-size="11" fill="#dc2626">10 Hz (100 ms)로 내보냄</text>
+<rect x="570" y="135" width="205" height="80" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/><text x="672" y="157" text-anchor="middle" font-weight="700">EKF 노드</text><text x="672" y="175" text-anchor="middle" font-size="11" fill="#475569">robot_localization</text><text x="672" y="192" text-anchor="middle" font-size="11" fill="#dc2626">목표 30 Hz (33 ms)</text><text x="672" y="207" text-anchor="middle" font-size="11" fill="#dc2626">실제 10 Hz (100 ms)</text>
+<rect x="330" y="315" width="175" height="66" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="417.5" y="337" text-anchor="middle" font-weight="700">라이다 드라이버 노드</text><text x="417.5" y="355" text-anchor="middle" font-size="11" fill="#475569">ydlidar_ros2_driver</text><text x="417.5" y="372" text-anchor="middle" font-size="11" fill="#334155">USB 값을 /scan으로 바꿈</text>
+<rect x="570" y="315" width="180" height="66" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="660.0" y="337" text-anchor="middle" font-weight="700">AMCL 노드</text><text x="660.0" y="355" text-anchor="middle" font-size="11" fill="#475569">nav2_amcl</text><text x="660.0" y="372" text-anchor="middle" font-size="11" fill="#334155">입자 1000~4000</text>
+<rect x="330" y="420" width="175" height="66" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="417.5" y="442" text-anchor="middle" font-weight="700">카메라 드라이버 노드</text><text x="417.5" y="460" text-anchor="middle" font-size="11" fill="#475569">astra_camera</text><text x="417.5" y="477" text-anchor="middle" font-size="11" fill="#334155">지금 꺼짐 (USE_CAMERA=1로 켬)</text>
+<rect x="785" y="215" width="175" height="66" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="872.5" y="237" text-anchor="middle" font-weight="700">Nav2 주행 제어 노드</text><text x="872.5" y="255" text-anchor="middle" font-size="11" fill="#475569">controller_server · RPP</text><text x="872.5" y="272" text-anchor="middle" font-size="11" fill="#334155">10 Hz (100 ms) · 0.18 m/s</text>
+<rect x="785" y="420" width="175" height="66" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="872.5" y="442" text-anchor="middle" font-weight="700">costmap (장애물 지도)</text><text x="872.5" y="460" text-anchor="middle" font-size="11" fill="#475569">local 5 Hz (200 ms)</text><text x="872.5" y="477" text-anchor="middle" font-size="11" fill="#334155">global 1 Hz (1000 ms)</text>
+<line x1="250" y1="152" x2="330" y2="152" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="290" y="124" text-anchor="middle" font-size="10" font-weight="700">USB 시리얼</text><text x="290" y="135" text-anchor="middle" font-size="9">보고</text><text x="290" y="146" text-anchor="middle" font-size="9">25 Hz (40 ms)</text>
+<line x1="330" y1="186" x2="252" y2="186" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="290" y="201" text-anchor="middle" font-size="10" font-weight="700">USB 시리얼</text><text x="290" y="212" text-anchor="middle" font-size="9">명령 · /cmd_vel마다</text><text x="290" y="223" text-anchor="middle" font-size="9">20 Hz (50 ms)</text>
+<line x1="140" y1="346" x2="330" y2="346" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="235" y="328" text-anchor="middle" font-size="10" font-weight="700">USB</text><text x="235" y="340" text-anchor="middle" font-size="10">스캔 10 Hz (100 ms)</text>
+<line x1="140" y1="456" x2="330" y2="453" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="235" y="436" text-anchor="middle" font-size="10" font-weight="700">USB</text><text x="235" y="448" text-anchor="middle" font-size="10" fill="#b45309">주기 미확인 (꺼져 있음)</text>
+<line x1="495" y1="168" x2="570" y2="168" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="532" y="150" text-anchor="middle" font-size="10">/odom_raw</text><text x="532" y="162" text-anchor="middle" font-size="10">/imu/data_raw</text><text x="532" y="183" text-anchor="middle" font-size="9">10 Hz</text><text x="532" y="194" text-anchor="middle" font-size="9">(100 ms)</text>
+<line x1="660" y1="215" x2="660" y2="315" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="667" y="255" font-size="11">/odom · TF</text><text x="667" y="269" font-size="10" fill="#475569">(odom→base)</text><text x="667" y="283" font-size="10">10 Hz (100 ms)</text>
+<line x1="505" y1="348" x2="570" y2="348" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="537" y="340" text-anchor="middle" font-size="11" fill="#334155">/scan</text><text x="537" y="362" text-anchor="middle" font-size="9">10 Hz</text><text x="537" y="373" text-anchor="middle" font-size="9">(100 ms)</text>
+<line x1="505" y1="370" x2="785" y2="440" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="515" y="415" font-size="10">/scan 10 Hz (100 ms)</text>
+<line x1="505" y1="455" x2="785" y2="455" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="645" y="449" text-anchor="middle" font-size="10">/camera/depth/points · <tspan fill="#b45309">주기 미확인 (꺼져 있음)</tspan></text>
+<line x1="750" y1="330" x2="785" y2="272" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="757" y="352" font-size="10">TF (map→odom)</text><text x="757" y="365" font-size="10" fill="#475569">= 지도 위 위치</text><text x="757" y="378" font-size="10">10 Hz (100 ms)</text>
+<line x1="872" y1="420" x2="872" y2="281" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="880" y="345" font-size="10">장애물 정보</text><text x="880" y="358" font-size="10">5 Hz (200 ms)</text>
+<polyline points="872,215 872,126 412,126 412,133" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<text x="730" y="121" text-anchor="middle" font-size="11">/cmd_vel (속도 명령) · 20 Hz (50 ms)</text>
+<g font-size="11" fill="#334155">
+<rect x="10" y="528" width="30" height="16" rx="4" fill="#fff" stroke="#334155"/><text x="46" y="540">실선 칸 = 부품(왼쪽) 또는 «component» ROS 노드(오른쪽, 실행 중인 프로그램)</text>
+<line x1="10" y1="562" x2="40" y2="562" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="46" y="566">화살표 위 /이름 = 토픽(노드 사이 메시지 통로), TF = 좌표 관계</text>
+<rect x="520" y="528" width="30" height="16" fill="none" stroke="#475569" stroke-dasharray="5 3"/><text x="556" y="540">점선 = 안에 포함됨 (Jetson ⊃ Ubuntu ⊃ ROS 2 ⊃ 노드)</text>
+<rect x="520" y="554" width="30" height="16" fill="#fee2e2" stroke="#dc2626"/><text x="556" y="566">빨강 = 지금 병목</text>
+<text x="10" y="592" fill="#475569">화살표 옆 Hz = 그 통로로 값이 오가는 빈도, 괄호 = 간격 (1000 ms ÷ Hz). 칸 안 Hz = 그 노드가 계산하는 빈도</text>
+</g>
+</svg><figcaption><ul><li>병목 ①: 드라이버가 25 Hz (40 ms)로 받아 10 Hz (100 ms)로 내보냄 → SW 수정</li><li>병목 ②: EKF 목표 30 Hz (33 ms), 실제 10 Hz (100 ms) → CPU 정리</li><li>부품이 정하는 천장: MCU 25 Hz (40 ms) [실측 24.4 Hz], 라이다 10 Hz (100 ms)</li><li>근거: 드라이버 소스(0.1초 타이머, /cmd_vel마다 명령), 12-09 녹화</li></ul></figcaption></figure>
+<h3>2-2. 타이밍도: 300 ms 구간 (UML Timing Diagram)</h3>
+<figure><svg viewBox="0 0 900 300" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif">
+<text x="10" y="34" font-size="12" font-weight="700">라이다 스캔 10 Hz (100 ms)</text><rect x="190.0" y="20" width="227.0" height="20" fill="#4338ca" opacity=".25" stroke="#4338ca"/><line x1="190.0" y1="18" x2="190.0" y2="42" stroke="#4338ca" stroke-width="2"/><rect x="417.0" y="20" width="227.0" height="20" fill="#4338ca" opacity=".25" stroke="#4338ca"/><line x1="417.0" y1="18" x2="417.0" y2="42" stroke="#4338ca" stroke-width="2"/><rect x="644.0" y="20" width="227.0" height="20" fill="#4338ca" opacity=".25" stroke="#4338ca"/><line x1="644.0" y1="18" x2="644.0" y2="42" stroke="#4338ca" stroke-width="2"/><line x1="871.0" y1="18" x2="871.0" y2="42" stroke="#4338ca" stroke-width="2"/>
+<text x="10" y="79" font-size="12" font-weight="700">MCU 보고 25 Hz (40 ms)</text><line x1="190.0" y1="63" x2="190.0" y2="87" stroke="#15803d" stroke-width="2"/><line x1="280.8" y1="63" x2="280.8" y2="87" stroke="#15803d" stroke-width="2"/><line x1="371.6" y1="63" x2="371.6" y2="87" stroke="#15803d" stroke-width="2"/><line x1="462.4" y1="63" x2="462.4" y2="87" stroke="#15803d" stroke-width="2"/><line x1="553.2" y1="63" x2="553.2" y2="87" stroke="#15803d" stroke-width="2"/><line x1="644.0" y1="63" x2="644.0" y2="87" stroke="#15803d" stroke-width="2"/><line x1="734.8" y1="63" x2="734.8" y2="87" stroke="#15803d" stroke-width="2"/><line x1="825.6" y1="63" x2="825.6" y2="87" stroke="#15803d" stroke-width="2"/>
+<text x="10" y="124" font-size="12" font-weight="700">/odom·/imu 지금 10 Hz (100 ms)</text><line x1="201.35" y1="108" x2="201.35" y2="132" stroke="#dc2626" stroke-width="2"/><line x1="428.35" y1="108" x2="428.35" y2="132" stroke="#dc2626" stroke-width="2"/><line x1="655.35" y1="108" x2="655.35" y2="132" stroke="#dc2626" stroke-width="2"/>
+<text x="10" y="169" font-size="12" font-weight="700">Nav2 제어 지금 10 Hz (100 ms)</text><line x1="258.1" y1="153" x2="258.1" y2="177" stroke="#dc2626" stroke-width="2"/><line x1="485.1" y1="153" x2="485.1" y2="177" stroke="#dc2626" stroke-width="2"/><line x1="712.1" y1="153" x2="712.1" y2="177" stroke="#dc2626" stroke-width="2"/>
+<text x="10" y="214" font-size="12" font-weight="700">라이다 20 Hz (50 ms)였다면</text><rect x="190.0" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="190.0" y1="198" x2="190.0" y2="222" stroke="#7c3aed" stroke-width="2"/><rect x="303.5" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="303.5" y1="198" x2="303.5" y2="222" stroke="#7c3aed" stroke-width="2"/><rect x="417.0" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="417.0" y1="198" x2="417.0" y2="222" stroke="#7c3aed" stroke-width="2"/><rect x="530.5" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="530.5" y1="198" x2="530.5" y2="222" stroke="#7c3aed" stroke-width="2"/><rect x="644.0" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="644.0" y1="198" x2="644.0" y2="222" stroke="#7c3aed" stroke-width="2"/><rect x="757.5" y="200" width="113.5" height="20" fill="#7c3aed" opacity=".25" stroke="#7c3aed"/><line x1="757.5" y1="198" x2="757.5" y2="222" stroke="#7c3aed" stroke-width="2"/><line x1="871.0" y1="198" x2="871.0" y2="222" stroke="#7c3aed" stroke-width="2"/>
+<line x1="190" y1="250" x2="871" y2="250" stroke="#334155"/>
+<text x="190.0" y="268" font-size="11" text-anchor="middle">0 ms</text><text x="303.5" y="268" font-size="11" text-anchor="middle">50 ms</text><text x="417.0" y="268" font-size="11" text-anchor="middle">100 ms</text><text x="530.5" y="268" font-size="11" text-anchor="middle">150 ms</text><text x="644.0" y="268" font-size="11" text-anchor="middle">200 ms</text><text x="757.5" y="268" font-size="11" text-anchor="middle">250 ms</text><text x="871.0" y="268" font-size="11" text-anchor="middle">300 ms</text>
+<text x="450" y="292" font-size="12" text-anchor="middle" fill="#475569">세로선 = 값이 나오는 순간. 칸 = 스캔 한 장을 모으는 동안. 선 사이가 넓을수록 그 사이 움직임은 '모름'</text>
+</svg><figcaption><ul><li>선 사이가 넓을수록 그 사이 움직임을 모름</li><li>라이다 20 Hz (50 ms)면 왜곡 절반</li></ul></figcaption></figure>
+<h3>2-3. 순서도: 부품을 사야 하나 (ISO 5807 Flowchart)</h3>
+<figure><svg viewBox="0 0 980 560" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif" font-size="13">
+<defs><marker id="a2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+<rect x="380" y="10" width="220" height="46" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="490.0" y="27.0" text-anchor="middle" font-weight="700" fill="#0f172a">속도 한 단계 올림</text><text x="490.0" y="47.0" text-anchor="middle" font-size="11" fill="#475569">0.18 → 0.3 → 0.4 → 0.5 m/s</text>
+<line x1="490" y1="56" x2="490" y2="80" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<rect x="380" y="80" width="220" height="46" rx="8" fill="#fff" stroke="#334155" stroke-width="2"/><text x="490.0" y="97.0" text-anchor="middle" font-weight="700" fill="#0f172a">같은 경로 주행 + 녹화</text><text x="490.0" y="117.0" text-anchor="middle" font-size="11" fill="#475569">위치·방향·추종 오차 측정</text>
+<line x1="490" y1="126" x2="490" y2="150" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<polygon points="490.0,150 590,190.0 490.0,230 390,190.0" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/><text x="490.0" y="195.0" text-anchor="middle" font-size="12" font-weight="700">오차가 기준 안?</text>
+<line x1="590" y1="190" x2="700" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="640" y="182" text-anchor="middle" font-size="11" fill="#334155">예</text><rect x="700" y="166" width="200" height="46" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/><text x="800.0" y="183.0" text-anchor="middle" font-weight="700" fill="#0f172a">다음 단계로</text><text x="800.0" y="203.0" text-anchor="middle" font-size="11" fill="#475569">목표 속도까지 반복</text>
+<line x1="800" y1="166" x2="600" y2="33" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<line x1="490" y1="230" x2="490" y2="260" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="520" y="250" text-anchor="middle" font-size="11" fill="#334155">아니오</text>
+<polygon points="490.0,260 610,303.0 490.0,346 370,303.0" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/><text x="490.0" y="308.0" text-anchor="middle" font-size="12" font-weight="700">어디서 커졌나?</text>
+<line x1="370" y1="303" x2="250" y2="370" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="270" y="330" text-anchor="middle" font-size="11" fill="#334155">방향(오도메트리)</text>
+<line x1="490" y1="346" x2="490" y2="370" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="540" y="362" text-anchor="middle" font-size="11" fill="#334155">위치(AMCL)</text>
+<line x1="610" y1="303" x2="730" y2="370" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="710" y="330" text-anchor="middle" font-size="11" fill="#334155">스캔 왜곡</text>
+<rect x="140" y="370" width="220" height="56" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><text x="250.0" y="392.0" text-anchor="middle" font-weight="700" fill="#0f172a">자이로 배율·영점 보정</text><text x="250.0" y="412.0" text-anchor="middle" font-size="11" fill="#475569">엔코더 사용 · 25 Hz (40 ms)</text>
+<rect x="380" y="370" width="220" height="56" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><text x="490.0" y="392.0" text-anchor="middle" font-weight="700" fill="#0f172a">AMCL 조정 / CPU 정리</text><text x="490.0" y="412.0" text-anchor="middle" font-size="11" fill="#475569">또는 slam_toolbox</text>
+<rect x="620" y="370" width="220" height="56" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><text x="730.0" y="392.0" text-anchor="middle" font-weight="700" fill="#0f172a">스캔 왜곡 보정(deskew)</text><text x="730.0" y="412.0" text-anchor="middle" font-size="11" fill="#475569">회전 속도 제한</text>
+<line x1="250" y1="426" x2="250" y2="460" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><line x1="490" y1="426" x2="490" y2="460" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><line x1="730" y1="426" x2="730" y2="460" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<polygon points="490.0,460 590,500.0 490.0,540 390,500.0" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/><text x="490.0" y="505.0" text-anchor="middle" font-size="12" font-weight="700">고쳐서 해결?</text>
+<line x1="250" y1="460" x2="390" y2="500" stroke="#334155" stroke-width="2"/><line x1="730" y1="460" x2="590" y2="500" stroke="#334155" stroke-width="2"/>
+<line x1="390" y1="500" x2="120" y2="500" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="250" y="492" text-anchor="middle" font-size="11" fill="#334155">예 → 재시험</text><line x1="120" y1="500" x2="120" y2="103" stroke="#334155" stroke-width="2"/><line x1="120" y1="103" x2="380" y2="103" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<line x1="590" y1="500" x2="760" y2="500" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="660" y="492" text-anchor="middle" font-size="11" fill="#334155">아니오</text>
+<rect x="760" y="476" width="200" height="48" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/><text x="860.0" y="494.0" text-anchor="middle" font-weight="700" fill="#0f172a">HW 구입 검토</text><text x="860.0" y="514.0" text-anchor="middle" font-size="11" fill="#475569">IMU / 라이다 / 엔코더</text>
+</svg><figcaption><ul><li>SW 먼저 고침</li><li>고쳐도 남는 원인만 구입</li></ul></figcaption></figure>
+<h3>2-4. 상태도: 속도 단계 (UML State Machine Diagram)</h3>
+<figure><svg viewBox="0 0 980 300" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif" font-size="13">
+<defs><marker id="a2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+<circle cx="25" cy="70" r="10" fill="#0f172a"/><line x1="35" y1="70" x2="60" y2="70" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/>
+<rect x="60" y="41" width="150" height="58" rx="29" fill="#dcfce7" stroke="#15803d" stroke-width="2"/><text x="135" y="66" text-anchor="middle" font-weight="700">0.18 m/s</text><text x="135" y="85" text-anchor="middle" font-size="11" fill="#475569">지금</text>
+<line x1="210" y1="70" x2="250" y2="70" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="230" y="60" text-anchor="middle" font-size="11" fill="#334155">SW 정리</text>
+<rect x="250" y="41" width="150" height="58" rx="29" fill="#fff" stroke="#334155" stroke-width="2"/><text x="325" y="66" text-anchor="middle" font-weight="700">0.3 m/s</text><text x="325" y="85" text-anchor="middle" font-size="11" fill="#475569">지금 HW로 가능(추정)</text>
+<line x1="400" y1="70" x2="440" y2="70" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="420" y="60" text-anchor="middle" font-size="11" fill="#334155">통과</text>
+<rect x="440" y="41" width="150" height="58" rx="29" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="515" y="66" text-anchor="middle" font-weight="700">0.4~0.5 m/s</text><text x="515" y="85" text-anchor="middle" font-size="11" fill="#475569">지금 HW 상한(추정)</text>
+<line x1="590" y1="70" x2="630" y2="70" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="610" y="60" text-anchor="middle" font-size="11" fill="#334155">통과</text>
+<rect x="630" y="41" width="150" height="58" rx="29" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/><text x="705" y="66" text-anchor="middle" font-weight="700">0.6 m/s 이상</text><text x="705" y="85" text-anchor="middle" font-size="11" fill="#475569">10 Hz (100 ms) 라이다 한계</text>
+<line x1="780" y1="70" x2="820" y2="70" stroke="#334155" stroke-width="2" marker-end="url(#a2)"/><text x="800" y="60" text-anchor="middle" font-size="11" fill="#334155">목표</text>
+<circle cx="840" cy="70" r="12" fill="none" stroke="#0f172a" stroke-width="2"/><circle cx="840" cy="70" r="7" fill="#0f172a"/>
+<rect x="250" y="190" width="150" height="58" rx="29" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><text x="325" y="215" text-anchor="middle" font-weight="700">조정 중</text><text x="325" y="234" text-anchor="middle" font-size="11" fill="#475569">설정·보정 (구입 없음)</text>
+<rect x="630" y="190" width="150" height="58" rx="29" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/><text x="705" y="215" text-anchor="middle" font-weight="700">HW 교체</text><text x="705" y="234" text-anchor="middle" font-size="11" fill="#475569">15~20 Hz (67~50 ms)</text>
+<path d="M325,99 C325,140 325,150 325,190" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a2)"/><text x="335" y="150" font-size="11">기준 초과</text>
+<path d="M300,190 C290,150 290,140 300,99" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a2)"/><text x="250" y="150" font-size="11">재시험</text>
+<path d="M515,99 C515,160 420,200 400,210" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a2)"/><text x="470" y="170" font-size="11">기준 초과</text>
+<path d="M705,99 L705,190" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a2)"/><text x="715" y="150" font-size="11">왜곡이 원인</text>
+<path d="M630,219 C560,250 520,250 400,235" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a2)"/><text x="520" y="268" font-size="11">교체 후 재시험</text>
+</svg><figcaption><ul><li>속도 경계는 추정</li><li>단계별 실측으로 확정</li></ul></figcaption></figure>
+</section>
+
+<section id="tab"><h2>3. 도표</h2>
+<h3>3-1. 속도별 스캔 왜곡</h3>
+<figure><svg viewBox="0 0 900 340" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, Pretendard, sans-serif" font-size="12"><line x1="70" y1="280.0" x2="790" y2="280.0" stroke="#e2e8f0"/><text x="62" y="284.0" text-anchor="end">0</text><line x1="70" y1="228.0" x2="790" y2="228.0" stroke="#e2e8f0"/><text x="62" y="232.0" text-anchor="end">2</text><line x1="70" y1="176.0" x2="790" y2="176.0" stroke="#e2e8f0"/><text x="62" y="180.0" text-anchor="end">4</text><line x1="70" y1="124.0" x2="790" y2="124.0" stroke="#e2e8f0"/><text x="62" y="128.0" text-anchor="end">6</text><line x1="70" y1="72.0" x2="790" y2="72.0" stroke="#e2e8f0"/><text x="62" y="76.0" text-anchor="end">8</text><line x1="70" y1="20.0" x2="790" y2="20.0" stroke="#e2e8f0"/><text x="62" y="24.0" text-anchor="end">10</text><text x="70.0" y="298" text-anchor="middle">0.0</text><text x="142.0" y="298" text-anchor="middle">0.1</text><text x="214.0" y="298" text-anchor="middle">0.2</text><text x="286.0" y="298" text-anchor="middle">0.3</text><text x="358.0" y="298" text-anchor="middle">0.4</text><text x="430.0" y="298" text-anchor="middle">0.5</text><text x="502.00000000000006" y="298" text-anchor="middle">0.6</text><text x="574.0" y="298" text-anchor="middle">0.7</text><text x="646.0" y="298" text-anchor="middle">0.8</text><text x="718.0" y="298" text-anchor="middle">0.9</text><text x="790.0" y="298" text-anchor="middle">1.0</text><text x="430.0" y="318" text-anchor="middle" fill="#475569">차량 속도 (m/s)</text><text x="18" y="150.0" text-anchor="middle" fill="#475569" transform="rotate(-90 18 150.0)">스캔 한 장 왜곡 (cm)</text><rect x="358.0" y="20" width="72.0" height="260" fill="#fef3c7" opacity=".6"/><text x="394.0" y="34" text-anchor="middle" fill="#92400e">지금 HW 상한(추정)</text><line x1="199.6" y1="20" x2="199.6" y2="280" stroke="#15803d" stroke-dasharray="4 3"/><text x="203.6" y="50" fill="#15803d">지금 0.18</text><polyline points="70.0,280.0 142.0,254.0 214.0,228.0 286.0,202.0 358.0,176.0 430.0,150.0 502.0,124.0 574.0,98.0 646.0,72.0 718.0,46.0 790.0,20.0" fill="none" stroke="#dc2626" stroke-width="3"/><text x="796" y="24.0" fill="#dc2626" font-weight="700">10 Hz (100 ms)</text><polyline points="70.0,280.0 142.0,262.7 214.0,245.3 286.0,228.0 358.0,210.7 430.0,193.3 502.0,176.0 574.0,158.7 646.0,141.3 718.0,124.0 790.0,106.7" fill="none" stroke="#d97706" stroke-width="3"/><text x="796" y="110.7" fill="#d97706" font-weight="700">15 Hz (67 ms)</text><polyline points="70.0,280.0 142.0,267.0 214.0,254.0 286.0,241.0 358.0,228.0 430.0,215.0 502.0,202.0 574.0,189.0 646.0,176.0 718.0,163.0 790.0,150.0" fill="none" stroke="#7c3aed" stroke-width="3"/><text x="796" y="154.0" fill="#7c3aed" font-weight="700">20 Hz (50 ms)</text></svg><figcaption><ul><li>왜곡 = 속도 ÷ 스캔 주파수 (보정 없을 때)</li></ul></figcaption></figure>
+<table><thead><tr><th>차량 속도</th><th>10 Hz (지금)</th><th>15 Hz (67 ms)</th><th>20 Hz (50 ms)</th><th>비고</th></tr></thead><tbody>
+<tr><td>0.18 m/s</td><td class="num">1.8 cm</td><td class="num">1.2 cm</td><td class="num">0.9 cm</td><td>지금 Nav2 설정</td></tr>
+<tr><td>0.3 m/s</td><td class="num">3.0 cm</td><td class="num">2.0 cm</td><td class="num">1.5 cm</td><td></td></tr>
+<tr><td>0.5 m/s</td><td class="num">5.0 cm</td><td class="num">3.3 cm</td><td class="num">2.5 cm</td><td>지금 HW 상한 <span class="tag e">추정</span></td></tr>
+<tr><td>0.8 m/s</td><td class="num">8.0 cm</td><td class="num">5.3 cm</td><td class="num">4.0 cm</td><td></td></tr>
+<tr><td>1.0 m/s</td><td class="num">10.0 cm</td><td class="num">6.7 cm</td><td class="num">5.0 cm</td><td>어댑터 속도 상한</td></tr>
+<tr><td>회전 30°/s</td><td class="num">3°</td><td class="num">2°</td><td class="num">1.5°</td><td></td></tr>
+<tr><td>회전 60°/s</td><td class="num">6°</td><td class="num">4°</td><td class="num">3°</td><td>12-11 조이스틱 시험 속도</td></tr>
+</tbody></table>
+
+<h3>3-2. HW 변수</h3>
+<table><thead><tr><th>HW</th><th>지금</th><th>속도를 올리면 생기는 문제</th><th>먼저 할 SW 조치</th><th>구입이 필요해지는 때</th></tr></thead><tbody>
+<tr><td><b>라이다</b></td><td>YDLIDAR 4ROS, 10 Hz (100 ms) <span class="tag m">실측 10.1~10.2 Hz (99~98 ms)</span></td><td>스캔 왜곡, 스캔 사이 이동 거리 증가 → 위치추정 오차</td><td>회전 속도 제한, 오도메트리로 왜곡 보정</td><td>0.6 m/s 이상 <span class="tag e">추정</span></td></tr>
+<tr><td><b>IMU (자이로)</b></td><td>보드 내장, MCU가 25 Hz (40 ms) 보고 [문서값, 실측 예정], 드라이버가 10 Hz (100 ms)로 냄. 칩 종류 <span class="tag x">미확인</span></td><td>방향 오차 누적. 배율 +1~4%, 영점 −0.14~+1.85°/s <span class="tag m">실측</span></td><td>라이다 기준 배율 보정, 정지 중 영점 추정, 25 Hz (40 ms) 사용</td><td>보정 후에도 영점이 실행마다 크게 바뀔 때</td></tr>
+<tr><td><b>바퀴 엔코더</b></td><td>있음, 원값 수신 중, 오도메트리에는 안 씀. 한 바퀴 틱 수 <span class="tag x">미확인</span></td><td>지금 속도값은 MCU 모델 계산값 → 미끄럼·배율 오차</td><td>틱 수 실측 후 어댑터에서 사용</td><td>엔코더 해상도가 부족할 때만</td></tr>
+<tr><td><b>조향 서보</b></td><td>조향각 보고값 × 0.90 보정</td><td>바퀴만으로 계산한 회전이 우회전에서 약 20% 큼 <span class="tag m">실측</span></td><td>방향은 IMU로 (EKF 1단계에서 적용됨)</td><td>—</td></tr>
+<tr><td><b>Jetson (계산)</b></td><td>EKF 30 Hz (33 ms) 미달, planner 1.85 Hz (541 ms)까지 떨어진 적 있음 <span class="tag m">실측</span></td><td>제어·위치추정 주기 저하</td><td>AMCL 입자 축소, 불필요 노드 정리</td><td>정리 후에도 CPU가 모자랄 때</td></tr>
+<tr><td><b>깊이 카메라</b></td><td>Orbbec Astra Plus, 0.6~2.0 m 사용</td><td>빠를수록 0.6 m 사각지대를 지나는 시간이 짧아짐</td><td>멀리서 본 표시를 costmap에 유지</td><td>낮은 장애물을 더 가까이서 봐야 할 때</td></tr>
+</tbody></table>
+
+<h3>3-3. 실측: 방향 비교 (라이다 스캔 매칭 = 기준)</h3>
+<table><thead><tr><th>시험</th><th>라이다</th><th>자이로</th><th>EKF /odom</th><th>바퀴만</th><th>AMCL</th></tr></thead><tbody>
+<tr><td>12-09 08:10 주행 (EKF 수정 전)</td><td class="num">+207°</td><td class="num">+196°</td><td class="num">+55°</td><td class="num">—</td><td class="num">+197°</td></tr>
+<tr><td>12-10 15:41 우회전 (1단계, rejection 남음)</td><td class="num">−319°</td><td class="num">−326°</td><td class="num">−92°</td><td class="num">−361°</td><td class="num">−95°</td></tr>
+<tr><td>12-11 07:14 우회전 (1단계+1b)</td><td class="num">−547°</td><td class="num">−567°</td><td class="num">−570°</td><td class="num">−656°</td><td class="num">−507°</td></tr>
+<tr><td>12-11 07:14 좌회전 (1단계+1b)</td><td class="num">+403°</td><td class="num">+408°</td><td class="num">+402°</td><td class="num">+388°</td><td class="num">+419°</td></tr>
+</tbody></table>
+<table><thead><tr><th>자이로 (라이다 대비)</th><th>배율</th><th>움직일 때 영점</th></tr></thead><tbody>
+<tr><td>12-09</td><td class="num">1.020</td><td class="num">−0.14 °/s</td></tr>
+<tr><td>12-10 11:20</td><td class="num">1.009</td><td class="num">+1.85 °/s</td></tr>
+<tr><td>12-11 07:14</td><td class="num">약 1.01~1.04</td><td class="num">정지 중 0으로 막혀 측정 불가</td></tr>
+</tbody></table>
+<h3>3-4. 단계별 확인</h3><table><thead><tr><th>단계</th><th>할 일</th><th>확인할 것 (통과 조건)</th><th>필요 부품</th><th>상태</th></tr></thead><tbody><tr><td>0</td><td>EKF 방향 수정 (yaw 자세 입력 제거, rejection 제거)</td><td>좌·우 한 바퀴에서 /odom 방향이 라이다 대비 2~3% 이내</td><td>없음</td><td>완료 (12-11)</td></tr><tr><td>1</td><td>MCU 보고 빈도 실측 (패킷 종류별 개수·간격)</td><td>속도·IMU 패킷이 실제로 몇 Hz인지, 값이 매번 바뀌는지</td><td>없음</td><td>완료 (12-11): 약 25 Hz (실측 24.4 Hz)</td></tr><tr><td>2</td><td>드라이버 10 Hz (100 ms) → 25 Hz (40 ms), IMU 공분산 채움, 자이로 영점 보정</td><td>/odom이 25 Hz 이상, 좌·우 한 바퀴 방향 오차, 정지 중 영점</td><td>없음</td><td>할 일</td></tr><tr><td>3</td><td>AMCL 조정, CPU 정리</td><td>빠른 회전 중 AMCL 방향이 라이다와 같은 쪽으로 따라감, EKF 주기 경고 없음</td><td>없음</td><td>할 일</td></tr><tr><td>4</td><td>깊이 카메라 켜기 (USE_CAMERA=1)</td><td>짐수레·딱풀 같은 낮은 장애물이 costmap에 찍히고 멈추거나 돌아감</td><td>없음 (보유)</td><td>할 일</td></tr><tr><td>5</td><td>0.3 m/s 주행 시험</td><td>위치·방향·추종 오차가 기준 안</td><td>없음</td><td>할 일</td></tr><tr><td>6</td><td>0.4 → 0.5 m/s 주행 시험</td><td>같은 기준. 스캔 왜곡이 원인이면 왜곡 보정(deskew) 추가</td><td>없음 [추정]</td><td>할 일</td></tr><tr><td>7</td><td>0.6 m/s 이상</td><td>같은 기준</td><td>15~20 Hz (67~50 ms) 2D 라이다</td><td>6단계 결과로 결정</td></tr></tbody></table><h3>3-5. 필요 부품</h3><table><thead><tr><th>부품</th><th>사는 조건</th><th>살 때 확인할 사양</th><th>지금 판단</th></tr></thead><tbody><tr><td>2D 라이다 15~20 Hz (67~50 ms)</td><td>6단계에서 오차 원인이 스캔 왜곡으로 확인되거나, 0.6 m/s 이상이 목표일 때</td><td>ROS 2 드라이버, 점별 시각 정보(time_increment), 20 Hz에서의 각도 해상도, 5 V/USB, 장착 크기</td><td>보류</td></tr><tr><td>별도 IMU (USB, 100 Hz (10 ms) 이상)</td><td>2단계 후에도 자이로 영점이 실행마다 크게 바뀌거나, 1단계에서 MCU 보고가 25 Hz보다 낮게 나올 때</td><td>ROS 2 드라이버, 공분산 출력, 영점 안정도·온도 특성 공개</td><td>보류</td></tr><tr><td>바퀴 엔코더</td><td>교체 계획 없음. 보유 엔코더의 한 바퀴 틱 수를 재서 사용</td><td>—</td><td>구입 안 함</td></tr><tr><td>깊이 카메라</td><td>교체 계획 없음. 4단계에서 0.6 m 사각지대가 문제 되면 재검토</td><td>근거리(0.2 m대) 측정 가능 여부</td><td>구입 안 함</td></tr><tr><td>Jetson</td><td>3단계 후에도 CPU가 모자랄 때만</td><td>—</td><td>보류</td></tr></tbody></table><p>통과 기준(허용 오차)은 정해야 합니다(예: 위치 ±5 cm, 방향 ±3°). 구체적인 제품 모델과 가격은 아직 조사하지 않았습니다. 목표 최고 속도가 0.5 m/s 이하이면 지금 계획으로는 구입할 부품이 없습니다 [추정].</p><h3>3-6. 실측: MCU 보고 빈도</h3><table><thead><tr><th>패킷 종류</th><th>개수 (30초)</th><th>빈도</th><th>간격 평균 / 최소 / 최대 (ms)</th></tr></thead><tbody><tr><td>0x0A 속도·조향</td><td>731</td><td>24.40 Hz</td><td>41.0 / 31.6 / 60.6</td></tr><tr><td>0x0C 자세</td><td>732</td><td>24.40 Hz</td><td>41.0 / 31.4 / 61.9</td></tr><tr><td>0x0D 엔코더</td><td>731</td><td>24.39 Hz</td><td>41.0 / 31.4 / 61.8</td></tr><tr><td>0x0E IMU</td><td>732</td><td>24.39 Hz</td><td>41.0 / 31.5 / 60.8</td></tr><tr><td>0x0B IMU (MPU)</td><td>0</td><td>—</td><td>오지 않음</td></tr></tbody></table><ul><li>측정: 12-11 08:07:41~08:08:11, 정지 상태 30초, 수신만 함 (스크립트 커밋 05b9470, 결과 폴더 a006)</li><li>체크섬 오류 0, 순서는 항상 0x0E → 0x0C → 0x0D → 0x0A 한 묶음</li><li>정지 상태라 속도·엔코더 값이 바뀌지 않음 → MCU 내부 갱신 주기는 아직 미확인 (바퀴를 돌리며 재측정 필요)</li><li>간격이 31~62 ms로 흔들리는 이유는 미확인</li></ul>
+</section>
+
+<section id="txt"><h2>4. 글</h2>
+<h3>용어 (2-1 그림 읽는 법)</h3>
+<ul>
+<li><b>Jetson:</b> 로봇에 실린 컴퓨터(하드웨어)</li>
+<li><b>Ubuntu 22.04:</b> Jetson에 깔린 운영체제</li>
+<li><b>ROS 2 Humble:</b> Ubuntu 위에서 도는 로봇용 소프트웨어 틀. 프로그램들이 서로 메시지를 주고받게 해 줌</li>
+<li><b>노드:</b> ROS 2 안에서 실행 중인 프로그램 하나 (예: AMCL 노드 = <code>nav2_amcl</code> 패키지의 프로그램)</li>
+<li><b>토픽:</b> 노드끼리 메시지를 주고받는 이름 붙은 통로 (예: <code>/scan</code>, <code>/odom</code>, <code>/cmd_vel</code>)</li>
+<li><b>TF:</b> 좌표계 사이 관계 (map→odom은 AMCL이, odom→base는 EKF가 알려 줌)</li>
+<li><b>STM32 MCU:</b> 바퀴·서보·IMU를 직접 다루는 작은 컴퓨터. ROS도 Ubuntu도 아니고, 야붐 펌웨어가 돎</li>
+</ul>
+<h3>결론</h3>
+<ul>
+<li>지금 속도(0.18 m/s)를 정하는 것은 HW가 아니라 Nav2 설정입니다.</li>
+<li>0.4~0.5 m/s까지는 지금 HW로 오차를 묶어 둘 수 있다고 봅니다 <span class="tag e">추정</span>. 이 구간의 병목은 드라이버 10 Hz (100 ms), AMCL 설정, CPU 여유입니다.</li>
+<li>0.6 m/s 이상에서는 10 Hz (100 ms) 라이다가 한계가 됩니다. 이때 필요한 것은 3D 같은 비싼 라이다가 아니라 15~20 Hz (67~50 ms)로 도는 2D 라이다입니다.</li>
+<li>오도메트리 방향은 12-11 시험부터 라이다 기준 2~3% 안으로 맞습니다. 바퀴만으로 계산한 방향은 쓰지 않는 것이 맞습니다.</li>
+<li>남은 큰 오차는 빠른 회전 중 AMCL이 위치를 놓치는 것입니다(12-11, 60°/s에서 77° 잘못 보정).</li>
+</ul>
+<h3>지금 사지 않아도 되는 이유</h3>
+<p>오차의 원인이 HW인지 SW인지 아직 갈라 보지 않았습니다. 순서도(2-3)대로 속도를 단계별로 올리며 재면, 라이다 왜곡 때문에 오차가 늘기 시작하는 속도가 실측으로 나옵니다. 그 전에 사면, 새 라이다를 달아도 AMCL·CPU 문제로 같은 오차가 남을 수 있습니다.</p>
+<h3>라이다를 살 때 확인할 사양</h3>
+<ul>
+<li>스캔 주파수 15~20 Hz (67~50 ms) 이상 (설정으로 바꿀 수 있으면 더 좋음)</li>
+<li>ROS 2 Humble/Jazzy 공식 드라이버가 있을 것</li>
+<li>스캔 메시지에 점마다 시각 정보(<code>time_increment</code>)가 제대로 들어갈 것 (왜곡 보정에 필요)</li>
+<li>20 Hz (50 ms)에서도 각도 해상도가 크게 떨어지지 않을 것 (초당 측정 점 수 확인)</li>
+<li>실내 사거리, 전원(5 V/USB), 크기·무게, 장착 높이 (지금 약 0.11 m. 낮은 장애물은 카메라가 맡음)</li>
+</ul>
+<h3>IMU를 살 때 확인할 사양 (보정 후에도 문제가 남을 때만)</h3>
+<ul>
+<li>ROS 2 드라이버, 100 Hz (10 ms) 이상 출력, 공분산 값이 채워져 나올 것</li>
+<li>자이로 영점 안정도(bias instability)와 온도 특성이 공개돼 있을 것</li>
+</ul>
+<h3>구입 전에 할 일 (SW)</h3>
+<ol>
+<li>드라이버/어댑터: IMU 공분산 채우기, 저속 자이로 0 처리 대신 정지 중 영점 추정, 가속도 부호 표준화(REP-145)</li>
+<li>ros2_control 전환으로 오도메트리 25 Hz (40 ms)</li>
+<li>AMCL 입자 수·갱신 조건 조정, CPU 정리</li>
+<li>속도 단계 시험 (0.3 → 0.4 → 0.5 m/s), 단계마다 위치·방향·추종 오차 기록</li>
+</ol>
+<h3>정할 것</h3>
+<p>허용 오차 기준 (예: 위치 ±5 cm, 방향 ±3°). 이 기준이 있어야 순서도의 "기준 안?"을 판정할 수 있습니다.</p>
+</section>
+</div></body></html>

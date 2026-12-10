@@ -38,7 +38,9 @@ BAG_LOG="/tmp/saved_map_nav_bag.log"
 # 2026-11-30: repo copy of yahboomcar nav.rviz with Frame Rate 1 (map check only; rviz2 used >1 core at 30 fps).
 RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 
-# 2026-12-08 standardisation switches (docs/R2_방향.md). Defaults = the stack before 12-08.
+# 2026-12-08 standardisation switches (docs/R2_방향.md).
+# 2026-12-11: defaults flipped to the standard stack (all four on). The pre-12-08 stack is
+#   STD_CMD=0 CONTROLLER=rpp USE_CAMERA=0 DRIVER=python
 #   STD_CMD=1          twist_mux + nav2_collision_monitor; one /cmd_vel publisher (twist_mux);
 #                      driver scan gate off; slip halt via twist_mux lock /r2_halt;
 #                      velocity_smoother/AMCL/global-scan values (params/r2_nav_overlay_std.yaml)
@@ -46,10 +48,10 @@ RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 #   USE_CAMERA=1       Orbbec depth -> costmaps (VoxelLayer) and collision_monitor
 #   DRIVER=ros2_control yahboom_r2_hardware + ackermann_steering_controller + EKF instead of
 #                      Ackman_driver_R2.py (forces STD_CMD=1). STM32 firmware unchanged.
-STD_CMD="${STD_CMD:-0}"
-CONTROLLER="${CONTROLLER:-rpp}"
-USE_CAMERA="${USE_CAMERA:-0}"
-DRIVER="${DRIVER:-python}"
+STD_CMD="${STD_CMD:-1}"
+CONTROLLER="${CONTROLLER:-mppi}"
+USE_CAMERA="${USE_CAMERA:-1}"
+DRIVER="${DRIVER:-ros2_control}"
 case "${CONTROLLER}" in rpp|mppi) ;; *) echo "오류: CONTROLLER=rpp|mppi (${CONTROLLER})" >&2; exit 1;; esac
 case "${DRIVER}" in python|ros2_control) ;; *) echo "오류: DRIVER=python|ros2_control (${DRIVER})" >&2; exit 1;; esac
 if [[ "${DRIVER}" == "ros2_control" && "${STD_CMD}" != "1" ]]; then
@@ -86,8 +88,9 @@ usage() {
   echo "                          (default: set 2D Pose Estimate in RViz yourself)"
   echo "  --rviz                  start rviz2 with ${RVIZ_CONFIG}"
   echo "  Stop: Ctrl-C or bash ${SCRIPT_DIR}/stop_robot_stack.sh"
-  echo "  Env switches (default = pre-12-08 stack):"
+  echo "  Env switches (default since 12-11 = standard stack, all on):"
   echo "    STD_CMD=1 CONTROLLER=mppi USE_CAMERA=1 DRIVER=ros2_control"
+  echo "    old stack: STD_CMD=0 CONTROLLER=rpp USE_CAMERA=0 DRIVER=python"
   echo "  EKF_PARAMS=installed  old Yahboom ekf_x1_x3.yaml (default: params/r2_ekf_python.yaml, DRIVER=python)"
 }
 
