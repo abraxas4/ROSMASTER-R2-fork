@@ -102,25 +102,16 @@ pick_image() {
 
 CAMERA_TOPICS=()
 CAM_WARN=0
-if color_img="$(pick_image /camera/color/image_raw/compressed /camera/color/image_raw)"; then
-  CAMERA_TOPICS+=("${color_img}")
-else
-  CAMERA_TOPICS+=("${color_img}")
-  CAM_WARN=1
-fi
-# depth compressedImage or compressedDepth
-depth_img=""
-if topic_exists /camera/depth/image_raw/compressedDepth; then
-  depth_img=/camera/depth/image_raw/compressedDepth
-elif topic_exists /camera/depth/image_raw/compressed; then
-  depth_img=/camera/depth/image_raw/compressed
-elif topic_exists /camera/depth/image_raw; then
-  depth_img=/camera/depth/image_raw
-else
-  depth_img=/camera/depth/image_raw
-  CAM_WARN=1
-fi
-CAMERA_TOPICS+=("${depth_img}")
+# 2026-12-11: raw images (/camera/color/image_raw, /camera/depth/image_raw) are NOT recorded any more
+# (09:19 manual bag: about 1 GB/min with raw images). Compressed copies are recorded only if they exist.
+# Analysis uses /camera/depth/points (below) instead of images.
+for img in /camera/color/image_raw/compressed /camera/depth/image_raw/compressedDepth /camera/depth/image_raw/compressed; do
+  if topic_exists "${img}"; then
+    CAMERA_TOPICS+=("${img}")
+    echo "카메라 압축 영상 기록: ${img}"
+  fi
+done
+echo "카메라 원본 영상(/camera/color/image_raw, /camera/depth/image_raw): 기록하지 않음 (2026-12-11 변경, 용량)"
 
 for info in /camera/color/camera_info /camera/depth/camera_info; do
   CAMERA_TOPICS+=("${info}")
@@ -128,10 +119,14 @@ for info in /camera/color/camera_info /camera/depth/camera_info; do
     CAM_WARN=1
   fi
 done
-# 2026-12-11: /camera/depth/points (raw point cloud, several MB per message) is NOT recorded.
-# A 1 Hz copy would need topic_tools (throttle), which is not installed on this robot
-# (ros2 pkg prefix topic_tools: not found), so no depth points are recorded. Logged on purpose.
-echo "깊이 포인트클라우드(/camera/depth/points): 기록하지 않음 (용량이 크고 topic_tools 가 설치돼 있지 않아 1 Hz 사본도 만들 수 없음)"
+# 2026-12-11: /camera/depth/points recorded as is (no topic_tools throttle; full rate, about 10 Hz).
+CAMERA_TOPICS+=(/camera/depth/points)
+if topic_exists /camera/depth/points; then
+  echo "깊이 포인트클라우드(/camera/depth/points): 원본 그대로 기록 (topic_tools 없이, 약 10 Hz)"
+else
+  echo "경고: /camera/depth/points 토픽이 지금 없습니다. 생기면 이어서 기록합니다."
+  CAM_WARN=1
+fi
 
 if (( CAM_WARN == 1 )); then
   echo "경고: Orbbec(astra) 카메라 영상·camera_info 토픽이 지금 없습니다."
