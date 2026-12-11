@@ -350,6 +350,7 @@ LOC_PID=""
 NAV_PID=""
 BAG_SCRIPT_PID=""
 RVIZ_PID=""
+CMD_CHAIN_PID=""
 
 cleanup() {
   echo ""
@@ -358,8 +359,8 @@ cleanup() {
     kill -TERM "${BAG_SCRIPT_PID}" 2>/dev/null || true
     wait "${BAG_SCRIPT_PID}" 2>/dev/null || true
   fi
-  kill "$LOC_PID" "$NAV_PID" "$RVIZ_PID" 2>/dev/null || true
-  wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" 2>/dev/null || true
+  kill "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
+  wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
   bash "$SCRIPT_DIR/stop_robot_stack.sh"
 }
 trap cleanup EXIT INT TERM
@@ -505,6 +506,33 @@ echo "  라이다 감시 로그: ${LIDAR_WATCH_LOG}"
 setsid python3 "${SCRIPT_DIR}/lidar_watch.py" --out "${LIDAR_WATCH_LOG}" \
   --pid-file /tmp/r2_lidar_watch.pid >/dev/null 2>&1 &
 
+# 2026-12-11: command chain (twist_mux + collision_monitor) starts right after the driver/lidar
+# checks, before RViz / initial pose / Nav2 lifecycle, so the joystick works before the pose is set
+# (before: it started only after bt_navigator was active, so /cmd_vel had no publisher until then).
+if [[ "${STD_CMD}" == "1" ]]; then
+  echo "[1b/4] 속도 명령 체인: collision_monitor + twist_mux (초기 위치·Nav2를 기다리지 않음)..."
+  CMD_LOG="${NAV_LOG_DIR}/cmd_chain_${NAV_RUN_TS}.log"
+  LIMIT_LOG="${NAV_LOG_DIR}/limits_${NAV_RUN_TS}.log"
+  echo "  제한 동작 로그(LIMIT/MUX/LOCK): ${LIMIT_LOG}"
+  stdbuf -oL -eL ros2 launch "$SCRIPT_DIR/launch/r2_cmd_chain.launch.py" \
+    use_camera:="$(_b "${USE_CAMERA}")" limit_log:="${LIMIT_LOG}" > "${CMD_LOG}" 2>&1 &
+  CMD_CHAIN_PID=$!
+  if ! wait_for_lifecycle_active /collision_monitor 30; then
+    echo "오류: collision_monitor 가 active 가 아닙니다. ${CMD_LOG} 를 보세요."
+    tail -20 "${CMD_LOG}" 2>/dev/null || true
+    exit 1
+  fi
+  if ! wait_for_topic /cmd_vel 10; then
+    echo "WARN: /cmd_vel 토픽이 아직 없습니다 (twist_mux). ${CMD_LOG}"
+  fi
+  # One publisher on /cmd_vel is the point of STD_CMD. Log it for every run.
+  pubs="$(ros2 topic info /cmd_vel 2>/dev/null | awk -F': ' '/Publisher count/{print $2}')"
+  echo "/cmd_vel publisher count: ${pubs:-?} (expected 1: twist_mux)" | tee -a "${FLAGS_LOG}"
+  if [[ "${pubs:-0}" != "1" ]]; then
+    ros2 topic info /cmd_vel --verbose 2>/dev/null | grep -E "Node name|Topic type" | tee -a "${FLAGS_LOG}" || true
+  fi
+fi
+
 echo "[2/4] Nav2 + AMCL frozen map (${MAP_YAML})..."
 # 목표는 보내지 않습니다. RViz에서 클릭하기 전에는 주행하지 않습니다.
 # use_composition:=False: standalone nodes. Default True loads
@@ -564,31 +592,6 @@ fi
 if ! wait_for_lifecycle_active /waypoint_follower 60; then
   tail -20 "${NAV2_LOG}" 2>/dev/null || true
   exit 1
-fi
-
-CMD_CHAIN_PID=""
-if [[ "${STD_CMD}" == "1" ]]; then
-  echo "[2c/4] 속도 명령 체인: collision_monitor + twist_mux..."
-  CMD_LOG="${NAV_LOG_DIR}/cmd_chain_${NAV_RUN_TS}.log"
-  LIMIT_LOG="${NAV_LOG_DIR}/limits_${NAV_RUN_TS}.log"
-  echo "  제한 동작 로그(LIMIT/MUX/LOCK): ${LIMIT_LOG}"
-  stdbuf -oL -eL ros2 launch "$SCRIPT_DIR/launch/r2_cmd_chain.launch.py" \
-    use_camera:="$(_b "${USE_CAMERA}")" limit_log:="${LIMIT_LOG}" > "${CMD_LOG}" 2>&1 &
-  CMD_CHAIN_PID=$!
-  if ! wait_for_lifecycle_active /collision_monitor 30; then
-    echo "오류: collision_monitor 가 active 가 아닙니다. ${CMD_LOG} 를 보세요."
-    tail -20 "${CMD_LOG}" 2>/dev/null || true
-    exit 1
-  fi
-  if ! wait_for_topic /cmd_vel 10; then
-    echo "WARN: /cmd_vel 토픽이 아직 없습니다 (twist_mux). ${CMD_LOG}"
-  fi
-  # One publisher on /cmd_vel is the point of STD_CMD. Log it for every run.
-  pubs="$(ros2 topic info /cmd_vel 2>/dev/null | awk -F': ' '/Publisher count/{print $2}')"
-  echo "/cmd_vel publisher count: ${pubs:-?} (expected 1: twist_mux)" | tee -a "${FLAGS_LOG}"
-  if [[ "${pubs:-0}" != "1" ]]; then
-    ros2 topic info /cmd_vel --verbose 2>/dev/null | grep -E "Node name|Topic type" | tee -a "${FLAGS_LOG}" || true
-  fi
 fi
 
 echo "[3/4] 녹화 시작 (주행 전에 확인)..."
