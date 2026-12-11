@@ -114,12 +114,15 @@ def launch_setup(context, *args, **kwargs):
             # and the local costmap dropped laser messages; QVGA is 4x lighter.
             # 2026-12-11 (user approved 12:33): CPU idle load was ~12 (6 cores). Color and IR are not
             # used by any node (costmaps/collision_monitor read /camera/depth/points only), so
-            # enable_color/enable_ir are false; depth 30 -> 10 fps (costmap updates at 5 Hz).
+            # enable_color/enable_ir are false; depth stays 320x240@30 (driver has no slower mode).
             # Point cloud stays on (enable_point_cloud true, uncolored). The driver log line
             # 'set depth video mode ... @10Hz' shows whether 10 fps is a supported mode.
             launch_arguments={'publish_tf': 'false',
                               'depth_width': '320', 'depth_height': '240',
-                              'depth_fps': '10',
+                              # 2026-12-11 (user approved 13:01): depth_fps removed (driver has no
+                              # 10/15 fps mode: 320x240 only @30); use_uvc_camera false stops the UVC
+                              # color stream (enable_color alone does not).
+                              'use_uvc_camera': 'false',
                               'enable_color': 'false', 'enable_ir': 'false',
                               'enable_point_cloud': 'true',
                               'enable_colored_point_cloud': 'false'}.items()))

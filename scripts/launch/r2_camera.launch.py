@@ -35,7 +35,8 @@ def generate_launch_description():
         # 2026-12-11 (user approved 12:33): same camera args as r2_bringup.launch.py.
         launch_arguments={'publish_tf': 'false',
                           'depth_width': '320', 'depth_height': '240',
-                          'depth_fps': '10',
+                          # 2026-12-11 (user approved 13:01): same as r2_bringup.launch.py.
+                          'use_uvc_camera': 'false',
                           'enable_color': 'false', 'enable_ir': 'false',
                           'enable_point_cloud': 'true',
                           'enable_colored_point_cloud': 'false'}.items())]

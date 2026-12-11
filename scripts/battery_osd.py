@@ -4,6 +4,11 @@
 Voltage comes from MCU auto-report (FUNC_REPORT_SPEED byte / 10).
 Keeps a receive thread on /dev/myserial unless mapping/patrol needs the port
 (/tmp/r2_serial_for_driver). Then it switches to ROS /voltage.
+CPU note (2026-12-11, user approved): while the stack is up (flag present) and this process
+holds no serial port, the serial-owner scan of /proc/*/fd runs every 10 s (was every 0.5 s,
+~61 ms CPU per scan, ~20 % of a core) and the window tick is 2000 ms (was 400 ms). The battery %
+stays on screen from the ROS /voltage topic. Mode changes are logged in battery_osd.log
+('serial owner scan period ...', 'tick period ...').
 Diagnostic logs: ~/.ros/r2_logs/battery_osd.log and serial_owner.log
 (RotatingFileHandler, 1MB x 5). Applied on the next process start.
 """
@@ -22,6 +27,8 @@ LOCK_PATH = '/tmp/r2_battery_osd.lock'
 DRIVER_FLAG = '/tmp/r2_serial_for_driver'
 TICK_MS_DEFAULT = 400
 TICK_MS_STACK_UP = 2000
+SCAN_S_DEFAULT = 0.5   # serial-owner scan period, stack down
+SCAN_S_STACK_UP = 10.0  # stack up and car None (user approved 2026-12-11 13:01)
 STATUS_FILE = '/tmp/r2_status.txt'
 SERIAL_DEVICE = '/dev/myserial'
 HOLD_WARN_INTERVAL_S = 10.0
@@ -118,6 +125,8 @@ class VoltageSource:
         self._flag_present = os.path.exists(DRIVER_FLAG)
         self._source = 'none'
         self._last_hold_warn = 0.0
+        self._scan_s = SCAN_S_DEFAULT
+        self._last_scan_mono = 0.0
         self._serial_thread: threading.Thread | None = None
         self._ros_thread: threading.Thread | None = None
         self._ros_thread = threading.Thread(target=self._ros_loop, name='osd-ros', daemon=True)
@@ -395,6 +404,27 @@ class VoltageSource:
         while True:
             flag_now = os.path.exists(DRIVER_FLAG)
             self._note_flag(flag_now)
+            # 2026-12-11 (user approved 13:01): while the driver stack is up and this process
+            # holds no serial port (car None), the /proc/*/fd ownership scan (61 ms CPU per call,
+            # measured, ~20 % of a core at 2 scans / 0.62 s) runs every SCAN_S_STACK_UP seconds
+            # instead of every 0.5 s. The battery % keeps coming from the ROS voltage topic
+            # (osd-ros thread, unaffected). If the car is held, closing it is NOT delayed.
+            want_scan_s = SCAN_S_STACK_UP if (flag_now and self._car is None) else SCAN_S_DEFAULT
+            if want_scan_s != self._scan_s:
+                _diag(
+                    'info',
+                    f'serial owner scan period {self._scan_s} s -> {want_scan_s} s '
+                    f'(reason: driver flag {"present" if flag_now else "absent"}, '
+                    f'car={"held" if self._car is not None else "none"}, '
+                    f'ros_ok={self._ros_ok}; battery % from ROS voltage while stack is up)',
+                )
+                self._scan_s = want_scan_s
+                self._last_scan_mono = 0.0  # scan right away on a mode change
+            if flag_now and self._car is None and want_scan_s > SCAN_S_DEFAULT:
+                if time.monotonic() - self._last_scan_mono < want_scan_s:
+                    time.sleep(0.5)
+                    continue
+                self._last_scan_mono = time.monotonic()
             if flag_now or self._ros_ok:
                 if flag_now:
                     held = self._car is not None

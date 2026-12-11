@@ -67,6 +67,18 @@ INSCRIBED = 253
 NO_INFO = 255
 
 
+# 2026-12-11 (user approved 13:01): CPU. This log node is read-only analysis, sparse is fine.
+#  - /scan and /odom are stored at full rate only while a goal is active (self.active); idle they
+#    are stored at most once per IDLE_SAMPLE_S (callbacks still run, they just return early).
+#  - the costmap-triggered replica evaluation runs at most once per EVAL_MIN_S (the 1 Hz _tick
+#    already covers the rest). Events from the Nav2 log (collision ahead / goal start) are NOT
+#    throttled: they still force an evaluation and are written to the events log.
+#  - the Nav2-log event queue is drained every DRAIN_S (was 0.05 s).
+IDLE_SAMPLE_S = 1.0
+EVAL_MIN_S = 1.0
+DRAIN_S = 0.1
+
+
 def _wall() -> str:
     t = time.time()
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f".{int((t % 1) * 1000):03d} KST"
@@ -176,7 +188,10 @@ class CollisionIfLog(Node):
         self.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data)
         self.create_subscription(PathMsg, "/plan", self._on_plan, 2)
         self.create_subscription(PolygonStamped, "/local_costmap/published_footprint", self._on_fp, 2)
-        self.create_timer(0.05, self._drain)
+        self._last_scan_store = 0.0
+        self._last_odom_store = 0.0
+        self._last_cm_eval = 0.0
+        self.create_timer(DRAIN_S, self._drain)
         self.create_timer(1.0, self._tick)
         threading.Thread(target=self._tail_nav2, daemon=True).start()
         self._write(f"COL {_wall()} start node=r2_collision_if_log pid={os.getpid()} nav2_log={a.nav2_log} "
@@ -185,7 +200,9 @@ class CollisionIfLog(Node):
                     f"lookahead_min={a.min_lookahead} lookahead_max={a.max_lookahead} "
                     f"max_allowed_time={a.max_allowed_time} min_radius={a.min_radius} min_speed={a.min_speed} "
                     f"track_unknown_space={a.track_unknown} scan_min_range={a.scan_min_range} "
-                    f"scan_max_range={a.scan_max_range} read_only=yes", ev=True)
+                    f"scan_max_range={a.scan_max_range} read_only=yes "
+                    f"rates: drain={1.0 / DRAIN_S:.0f}Hz tick=1Hz idle_scan_odom_store=every_{IDLE_SAMPLE_S}s "
+                    f"costmap_eval_min_interval={EVAL_MIN_S}s (active: scan/odom stored at full rate)", ev=True)
 
     # ---------------- footprint param (read-only) ----------------
     def _poll_fp_param(self) -> None:
@@ -237,9 +254,17 @@ class CollisionIfLog(Node):
             self.prev_grid = self.grid
             self.grid = g
         if self.active:
-            self._evaluate("costmap_update")
+            nowm = time.monotonic()
+            if nowm - self._last_cm_eval >= EVAL_MIN_S:
+                self._last_cm_eval = nowm
+                self._evaluate("costmap_update")
 
     def _on_scan(self, msg: LaserScan) -> None:
+        if not self.active:
+            nowm = time.monotonic()
+            if nowm - self._last_scan_store < IDLE_SAMPLE_S:
+                return
+            self._last_scan_store = nowm
         st = Time.from_msg(msg.header.stamp)
         with self.lock:
             self.scans.append((st, msg))
@@ -257,6 +282,11 @@ class CollisionIfLog(Node):
             self.cmd_nav = (time.time(), msg.linear.x, msg.angular.z)
 
     def _on_odom(self, msg: Odometry) -> None:
+        if not self.active:
+            nowm = time.monotonic()
+            if nowm - self._last_odom_store < IDLE_SAMPLE_S:
+                return
+            self._last_odom_store = nowm
         with self.lock:
             self.odom_v = (time.time(), msg.twist.twist.linear.x)
 

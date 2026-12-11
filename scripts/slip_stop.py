@@ -38,6 +38,14 @@ SLIP_HALT_REVS = 2.0
 SLIP_HALT_M = SLIP_HALT_REVS * WHEEL_REV_M
 WINDOW_S = 2.0
 CMD_MIN = 0.04
+# 2026-12-11 (user approved 13:01): CPU. Timer 20 Hz -> 10 Hz; when the map lookup fails,
+# retry map only once per MAP_RETRY_S (odom is used meanwhile). Halt logic/thresholds unchanged.
+# Window math at 10 Hz: nominal dt = 0.1 s (< MAX_DT 0.2 s, so no clamping unless a tick is
+# late by 2x), ~WINDOW_S/TICK_S = 20 samples per window (was ~40); wheel_m = sum(|vx| * dt),
+# pose_m = sum of pose increments, both are plain sums over the window, so the thresholds
+# (SLIP_HALT_M, 0.5 * SLIP_HALT_M warn) keep their meaning.
+TICK_S = 0.1
+MAP_RETRY_S = 1.0
 MAX_DT = 0.20
 
 
@@ -69,7 +77,15 @@ class SlipStop(Node):
         self.get_logger().info(
             'halt output: %s' % ('/tmp/r2_halt + twist_mux lock /r2_halt (STD_CMD)' if self.std
                                  else '/tmp/r2_halt + zero /cmd_vel (legacy)'))
-        self.create_timer(0.05, self._tick)
+        self.map_retry_at = 0.0
+        self.map_err = ''
+        self.src_logged = ''
+        self.get_logger().info(
+            'rates: tick %.1f Hz (period %.3f s), map lookup retry after a failure every %.1f s, '
+            'MAX_DT %.2f s, WINDOW_S %.1f s (~%d samples/window), SLIP_HALT_REVS %.1f (%.3f m)'
+            % (1.0 / TICK_S, TICK_S, MAP_RETRY_S, MAX_DT, WINDOW_S, int(WINDOW_S / TICK_S),
+               SLIP_HALT_REVS, SLIP_HALT_M))
+        self.create_timer(TICK_S, self._tick)
 
     def _stop_output(self, halted: bool) -> None:
         """Legacy: zero /cmd_vel while halted. STD: keep the twist_mux lock state published."""
@@ -99,12 +115,24 @@ class SlipStop(Node):
         self.board_vx = float(msg.twist.twist.linear.x)
 
     def _lookup_pose(self) -> tuple[str, float, float] | None:
+        now = time.monotonic()
         for parent in ('map', 'odom'):
+            if parent == 'map' and now < self.map_retry_at:
+                continue
             try:
                 tf = self.buf.lookup_transform(parent, 'base_footprint', rclpy.time.Time())
-            except TransformException:
+            except TransformException as e:
+                if parent == 'map':
+                    self.map_retry_at = now + MAP_RETRY_S
+                    self.map_err = str(e)[:100]
                 continue
             t = tf.transform.translation
+            if parent != self.src_logged:
+                self.get_logger().info(
+                    'pose source %s -> %s (map_err=%r, map retry every %.1f s)'
+                    % (self.src_logged or 'none', parent, self.map_err if parent == 'odom' else '',
+                       MAP_RETRY_S))
+                self.src_logged = parent
             return parent, float(t.x), float(t.y)
         return None
 
