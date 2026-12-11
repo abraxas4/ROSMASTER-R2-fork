@@ -30,8 +30,12 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 HALT = Path('/tmp/r2_halt')
 STATUS = Path('/tmp/r2_status.txt')
-# 65 mm 바퀴 둘레. 한 바퀴만큼 헛돌면 중지.
+# 65 mm 바퀴 둘레.
 WHEEL_REV_M = math.pi * 0.065
+# 2026-12-11 operator approved: 1 rev falsely halted a normal run on a slippery floor.
+# Halt when wheel travel exceeds lidar pose travel by 2 revolutions (0.408 m) in WINDOW_S.
+SLIP_HALT_REVS = 2.0
+SLIP_HALT_M = SLIP_HALT_REVS * WHEEL_REV_M
 WINDOW_S = 2.0
 CMD_MIN = 0.04
 MAX_DT = 0.20
@@ -145,8 +149,18 @@ class SlipStop(Node):
             self.samples.popleft()
         wheel_m = sum(s[1] for s in self.samples)
         pose_m = sum(s[2] for s in self.samples)
-        if wheel_m - pose_m >= WHEEL_REV_M:
+        if wheel_m - pose_m >= SLIP_HALT_M:
+            self.get_logger().error(
+                'SLIP HALT wheel_m=%.3f pose_m=%.3f diff=%.3f >= limit=%.3f (%.1f rev) '
+                'window=%.1fs samples=%d board_vx=%.3f frame=%s'
+                % (wheel_m, pose_m, wheel_m - pose_m, SLIP_HALT_M, SLIP_HALT_REVS,
+                   WINDOW_S, len(self.samples), self.board_vx, frame))
             self._halt()
+        elif wheel_m - pose_m >= 0.5 * SLIP_HALT_M and now - getattr(self, '_last_near_log', 0.0) >= 1.0:
+            self._last_near_log = now
+            self.get_logger().warn(
+                'SLIP near wheel_m=%.3f pose_m=%.3f diff=%.3f limit=%.3f board_vx=%.3f frame=%s'
+                % (wheel_m, pose_m, wheel_m - pose_m, SLIP_HALT_M, self.board_vx, frame))
 
 
 def main() -> int:
