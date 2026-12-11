@@ -1,5 +1,5 @@
 # Overlay: USE_CAMERA=1 in start_saved_map_nav.sh. Depth camera (Orbbec Astra Plus,
-# /camera/depth/points, 320x240) is added to both costmaps.
+# /camera/depth/points, 160x120 since 2026-12-11) is added to both costmaps.
 #   local : ObstacleLayer -> VoxelLayer with scan + depth_camera (3D marking, 2D output)
 #   global: ObstacleLayer gets depth_camera too, so replanning goes around low obstacles
 # Why: the 2D lidar scans one plane about 0.11 m above the floor. Boxes lower than that and

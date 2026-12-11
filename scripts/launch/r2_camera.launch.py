@@ -34,7 +34,8 @@ def generate_launch_description():
             get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
         # 2026-12-11 (user approved 12:33): same camera args as r2_bringup.launch.py.
         launch_arguments={'publish_tf': 'false',
-                          'depth_width': '320', 'depth_height': '240',
+                          # 2026-12-11 (user delegated 13:11): 160x120 @30, same as r2_bringup.launch.py.
+                          'depth_width': '160', 'depth_height': '120',
                           # 2026-12-11 (user approved 13:01): same as r2_bringup.launch.py.
                           'use_uvc_camera': 'false',
                           'enable_color': 'false', 'enable_ir': 'false',

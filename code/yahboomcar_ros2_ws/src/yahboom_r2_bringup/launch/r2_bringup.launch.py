@@ -118,7 +118,10 @@ def launch_setup(context, *args, **kwargs):
             # Point cloud stays on (enable_point_cloud true, uncolored). The driver log line
             # 'set depth video mode ... @10Hz' shows whether 10 fps is a supported mode.
             launch_arguments={'publish_tf': 'false',
-                              'depth_width': '320', 'depth_height': '240',
+                              # 2026-12-11 (user delegated 13:11): 320x240 -> 160x120 @30 (supported mode) to cut point-cloud
+                              # size 4x; idle load1 was still 6.5 > 6. Costmap cell is 5 cm; 160x120 pixel spacing
+                              # is ~1.4 cm at 2 m (calculation), points still reach the costmaps at >= 5 Hz.
+                              'depth_width': '160', 'depth_height': '120',
                               # 2026-12-11 (user approved 13:01): depth_fps removed (driver has no
                               # 10/15 fps mode: 320x240 only @30); use_uvc_camera false stops the UVC
                               # color stream (enable_color alone does not).

@@ -67,16 +67,21 @@ INSCRIBED = 253
 NO_INFO = 255
 
 
-# 2026-12-11 (user approved 13:01): CPU. This log node is read-only analysis, sparse is fine.
-#  - /scan and /odom are stored at full rate only while a goal is active (self.active); idle they
-#    are stored at most once per IDLE_SAMPLE_S (callbacks still run, they just return early).
+# 2026-12-11 (user approved 13:01 and 13:11, "your judgment on rate and method"): CPU.
+# This node is a read-only diagnostic logger. Measured before this change: ~19-20 % of a core at
+# idle, of which the always-on high-rate inputs were /tf (47 Hz), /odom (30 Hz) and /scan (10 Hz).
+#  - HOT mode: the TransformListener, /scan and /odom subscriptions exist only while a goal is
+#    active (or for COOL_S seconds after it, or while a collision event is being handled). Idle =
+#    cold = none of them. Turning hot/cold logs one line ("hot_mode on/off ...").
+#  - An event that needs the data while cold (goal start, Nav2 "detected collision ahead") first
+#    turns hot mode on and runs its forced evaluation WARM_S later (TF/scan/odom need a moment).
+#    Events are never dropped; the written lines are the same as before.
 #  - the costmap-triggered replica evaluation runs at most once per EVAL_MIN_S (the 1 Hz _tick
-#    already covers the rest). Events from the Nav2 log (collision ahead / goal start) are NOT
-#    throttled: they still force an evaluation and are written to the events log.
-#  - the Nav2-log event queue is drained every DRAIN_S (was 0.05 s).
-IDLE_SAMPLE_S = 1.0
+#    covers the rest) and the Nav2-log event queue is drained every DRAIN_S (was 0.05 s).
 EVAL_MIN_S = 1.0
 DRAIN_S = 0.1
+WARM_S = 0.6
+COOL_S = 10.0
 
 
 def _wall() -> str:
@@ -154,7 +159,11 @@ class CollisionIfLog(Node):
         self.events = Path(a.events) if a.events else None
         self.lock = threading.Lock()
         self.buf = Buffer(cache_time=Duration(seconds=15.0))
-        self.tfl = TransformListener(self.buf, self)
+        self.tfl = None
+        self.hot = False
+        self._hot_subs = []
+        self.cool_at = 0.0
+        self.pending = []   # (due_monotonic, reason, force, nav2)
         self.grid = None
         self.prev_grid = None
         self.scans = collections.deque(maxlen=12)
@@ -181,15 +190,11 @@ class CollisionIfLog(Node):
         self.create_timer(5.0, self._poll_fp_param)
 
         self.create_subscription(Costmap, "/local_costmap/costmap_raw", self._on_costmap, 2)
-        self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
         self.create_subscription(PointStamped, "/lookahead_point", self._on_carrot, 5)
         self.create_subscription(PathMsg, "/lookahead_collision_arc", self._on_arc, 5)
         self.create_subscription(Twist, "/cmd_vel_nav", self._on_cmd_nav, 5)
-        self.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data)
         self.create_subscription(PathMsg, "/plan", self._on_plan, 2)
         self.create_subscription(PolygonStamped, "/local_costmap/published_footprint", self._on_fp, 2)
-        self._last_scan_store = 0.0
-        self._last_odom_store = 0.0
         self._last_cm_eval = 0.0
         self.create_timer(DRAIN_S, self._drain)
         self.create_timer(1.0, self._tick)
@@ -201,8 +206,9 @@ class CollisionIfLog(Node):
                     f"max_allowed_time={a.max_allowed_time} min_radius={a.min_radius} min_speed={a.min_speed} "
                     f"track_unknown_space={a.track_unknown} scan_min_range={a.scan_min_range} "
                     f"scan_max_range={a.scan_max_range} read_only=yes "
-                    f"rates: drain={1.0 / DRAIN_S:.0f}Hz tick=1Hz idle_scan_odom_store=every_{IDLE_SAMPLE_S}s "
-                    f"costmap_eval_min_interval={EVAL_MIN_S}s (active: scan/odom stored at full rate)", ev=True)
+                    f"rates: drain={1.0 / DRAIN_S:.0f}Hz tick=1Hz costmap_eval_min_interval={EVAL_MIN_S}s "
+                    f"hot_mode(tf+scan+odom only while goal active, +{COOL_S}s cool, warm_up={WARM_S}s) "
+                    f"start=cold", ev=True)
 
     # ---------------- footprint param (read-only) ----------------
     def _poll_fp_param(self) -> None:
@@ -253,18 +259,13 @@ class CollisionIfLog(Node):
         with self.lock:
             self.prev_grid = self.grid
             self.grid = g
-        if self.active:
+        if self.active and not self.pending:
             nowm = time.monotonic()
             if nowm - self._last_cm_eval >= EVAL_MIN_S:
                 self._last_cm_eval = nowm
                 self._evaluate("costmap_update")
 
     def _on_scan(self, msg: LaserScan) -> None:
-        if not self.active:
-            nowm = time.monotonic()
-            if nowm - self._last_scan_store < IDLE_SAMPLE_S:
-                return
-            self._last_scan_store = nowm
         st = Time.from_msg(msg.header.stamp)
         with self.lock:
             self.scans.append((st, msg))
@@ -282,11 +283,6 @@ class CollisionIfLog(Node):
             self.cmd_nav = (time.time(), msg.linear.x, msg.angular.z)
 
     def _on_odom(self, msg: Odometry) -> None:
-        if not self.active:
-            nowm = time.monotonic()
-            if nowm - self._last_odom_store < IDLE_SAMPLE_S:
-                return
-            self._last_odom_store = nowm
         with self.lock:
             self.odom_v = (time.time(), msg.twist.twist.linear.x)
 
@@ -315,7 +311,55 @@ class CollisionIfLog(Node):
                         or "Goal failed" in line or "Failed to make progress" in line):
                     self.ev.put(line.strip())
 
+    def _set_hot(self, on: bool, reason: str) -> None:
+        if on == self.hot:
+            return
+        if on:
+            self.buf.clear()
+            self.tfl = TransformListener(self.buf, self)
+            self._hot_subs = [
+                self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data),
+                self.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data),
+            ]
+        else:
+            try:
+                self.tfl.unregister()
+            except Exception as e:
+                self._write(f"COL {_wall()} hot_mode tf_unregister_error={e!r}")
+            self.tfl = None
+            for sub in self._hot_subs:
+                try:
+                    self.destroy_subscription(sub)
+                except Exception as e:
+                    self._write(f"COL {_wall()} hot_mode destroy_sub_error={e!r}")
+            self._hot_subs = []
+            with self.lock:
+                self.scans.clear()
+                self.odom_v = None
+        self.hot = on
+        self._write(f"COL {_wall()} hot_mode {'on' if on else 'off'} reason={reason} "
+                    f"active={self.active} pending={len(self.pending)} (tf+scan+odom "
+                    f"{'subscribed' if on else 'unsubscribed'})")
+
+    def _request_eval(self, reason: str, force: bool = False, nav2: bool = False) -> None:
+        """Evaluate now when hot; when cold turn hot first and evaluate after WARM_S."""
+        if self.hot:
+            self._evaluate(reason, force=force, nav2=nav2)
+            return
+        self._set_hot(True, f"event:{reason}")
+        self.pending.append((time.monotonic() + WARM_S, reason, force, nav2))
+
+    def _run_pending(self) -> None:
+        if not self.pending:
+            return
+        nowm = time.monotonic()
+        due = [p for p in self.pending if p[0] <= nowm]
+        self.pending = [p for p in self.pending if p[0] > nowm]
+        for _, reason, force, nav2 in due:
+            self._evaluate(reason + "+warmup", force=force, nav2=nav2)
+
     def _drain(self) -> None:
+        self._run_pending()
         while True:
             try:
                 line = self.ev.get_nowait()
@@ -325,7 +369,8 @@ class CollisionIfLog(Node):
                 self.active = True
                 self.goal_t = time.time()
                 self._write(f"COL {_wall()} follow_path_active reason=nav2_Received_a_goal", ev=False)
-                self._evaluate("goal_start", force=True)
+                self.cool_at = 0.0
+                self._request_eval("goal_start", force=True)
             elif "detected collision ahead" in line:
                 ns = ""
                 try:
@@ -333,16 +378,20 @@ class CollisionIfLog(Node):
                 except Exception:
                     pass
                 self._write(f"COL {_wall()} NAV2_COLLISION nav2_ros_time={ns} line={line}", ev=True, ros=True)
-                self._evaluate("nav2_detected_collision_ahead", force=True, nav2=True)
+                self.cool_at = time.monotonic() + COOL_S
+                self._request_eval("nav2_detected_collision_ahead", force=True, nav2=True)
             else:
                 if self.active and ("Aborting handle" in line or "Reached the goal" in line
                                     or "Goal succeeded" in line or "Goal failed" in line):
                     self.active = False
+                    self.cool_at = time.monotonic() + COOL_S
                     self._write(f"COL {_wall()} follow_path_inactive line={line[:160]}")
 
     def _tick(self) -> None:
-        if self.active:
+        if self.active and not self.pending:
             self._evaluate("tick_1hz")
+        elif self.hot and not self.pending and time.monotonic() >= self.cool_at:
+            self._set_hot(False, f"idle for {COOL_S:.0f}s (no goal active)")
 
     # ---------------- replica ----------------
     def _robot_pose(self, frame: str):
