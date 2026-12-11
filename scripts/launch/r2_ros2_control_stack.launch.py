@@ -22,7 +22,7 @@ from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
                             IncludeLaunchDescription)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import SetParameter
+from launch_ros.actions import Node, SetParameter
 
 
 def generate_launch_description():
@@ -50,8 +50,10 @@ def generate_launch_description():
     speed_guard = ExecuteProcess(
         cmd=['python3', os.path.join(script_dir, '..', 'mapping_speed_guard.py')],
         output='screen')
-    slip_stop = ExecuteProcess(
-        cmd=['python3', os.path.join(script_dir, '..', 'slip_stop.py')],
+    # 2026-12-11 (user approved 14:09): C++ port of scripts/slip_stop.py (kept as reference).
+    # Same node name, topics, thresholds and log lines; the Python one used ~31 % of a core.
+    slip_stop = Node(
+        package='yahboom_r2_bringup', executable='slip_stop_node', name='slip_stop',
         additional_env=std_env, output='screen')
 
     return LaunchDescription([

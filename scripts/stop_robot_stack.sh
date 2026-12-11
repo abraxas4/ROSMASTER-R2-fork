@@ -59,6 +59,7 @@ pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
 pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
 pkill -f '/tf_to_odom.py' 2>/dev/null || true
 pkill -f '/slip_stop.py' 2>/dev/null || true
+pkill -f 'yahboom_r2_bringup/slip_stop_node' 2>/dev/null || true  # 2026-12-11 C++ port
 pkill -f '/lidar_watch.py' 2>/dev/null || true  # 2026-12-09 read-only /scan monitor
 # 2026-12-08 STD_CMD / DRIVER=ros2_control / USE_CAMERA processes (start_saved_map_nav.sh switches)
 pkill -f 'r2_cmd_chain.launch.py' 2>/dev/null || true
