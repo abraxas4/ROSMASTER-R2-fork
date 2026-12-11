@@ -220,6 +220,70 @@ def _scan_pids() -> Dict[str, List[int]]:
     return found
 
 
+TOP_N = 15
+_SHORT_INTERPRETERS = ("python3", "python", "ros2", "bash", "sh")
+
+
+def _all_proc_ticks() -> Dict[int, Tuple[int, int, str]]:
+    """pid -> (utime+stime ticks of the whole process, rss_kb, comm) from /proc/<pid>/stat.
+
+    One small read per process (no per-thread walk), so the sampler itself stays cheap.
+    """
+    out: Dict[int, Tuple[int, int, str]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return out
+    for ent in entries:
+        if not ent.isdigit():
+            continue
+        try:
+            with open(f"/proc/{ent}/stat", "r", encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+        except OSError:
+            continue
+        lp = raw.find("(")
+        rp = raw.rfind(")")
+        if lp < 0 or rp < 0:
+            continue
+        comm = raw[lp + 1:rp]
+        rest = raw[rp + 2:].split()
+        try:
+            ticks = int(rest[11]) + int(rest[12])  # fields 14, 15 = utime, stime
+            rss_kb = int(rest[21]) * PAGE_SIZE // 1024  # field 24 = rss (pages)
+        except (IndexError, ValueError):
+            continue
+        out[int(ent)] = (ticks, rss_kb, comm)
+    return out
+
+
+_NAME_CACHE: Dict[int, str] = {}
+
+
+def _short_name(pid: int, comm: str) -> str:
+    """comm, or the script/binary name for interpreters (read cmdline only for the top N)."""
+    key = pid
+    if key in _NAME_CACHE:
+        return _NAME_CACHE[key]
+    name = comm
+    if comm in _SHORT_INTERPRETERS or comm.startswith("python"):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().split(b"\x00")
+            for a in args[1:]:
+                t = a.decode("utf-8", "replace")
+                if t and not t.startswith("-"):
+                    name = os.path.basename(t)
+                    break
+            else:
+                name = comm + " " + (args[1].decode("utf-8", "replace") if len(args) > 1 else "")
+        except OSError:
+            pass
+    name = "".join(c if c not in ",;: \n\t" else "_" for c in name.strip())[:40]
+    _NAME_CACHE[key] = name
+    return name
+
+
 def _pct(used: int, total: int) -> Optional[float]:
     if total <= 0:
         return None
@@ -328,6 +392,8 @@ class Sampler:
         for name in TARGETS:
             header_cols.append(f"{name}_cpu")
             header_cols.append(f"{name}_rss_kb")
+        # 2026-12-11 (user approved): columns appended AFTER the old ones (old CSVs stay comparable).
+        header_cols += ["all_proc_cpu_sum", "logged_cpu_sum", "unlogged_cpu", "top15"]
 
         with open(csv_path, "w", encoding="utf-8", buffering=1) as out:
             out.write(
@@ -337,7 +403,10 @@ class Sampler:
                 "cpu_core_max_pct: 0-100 busiest core. "
                 "<name>_cpu: percent of one core over the last interval "
                 "(may exceed 100 if multi-threaded). "
-                "<name>_rss_kb: RSS in kB. Empty process fields mean not found.\n"
+                "<name>_rss_kb: RSS in kB. Empty process fields mean not found. "
+                "all_proc_cpu_sum: sum of %CPU (percent of one core) over ALL processes; "
+                "logged_cpu_sum: sum of the <name>_cpu columns; unlogged_cpu = difference; "
+                f"top15: top {TOP_N} processes by %CPU as pid:name:cpu:rss_kb joined by ';'.\n"
             )
             out.write(",".join(header_cols) + "\n")
             out.flush()
@@ -350,6 +419,7 @@ class Sampler:
                     ticks = _proc_cpu_ticks(pid)
                     if ticks is not None:
                         prev_ticks[pid] = ticks
+            prev_all = _all_proc_ticks()
             prev_mono = time.monotonic()
             interval = max(0.2, float(self.args.interval))
             next_t = prev_mono + interval
@@ -420,6 +490,27 @@ class Sampler:
                     proc_cpu[name] = cpu_sum if have_cpu else None
                     proc_rss[name] = rss_sum if have_rss else None
 
+                now_all = _all_proc_ticks()
+                cpu_by_pid: List[Tuple[float, int, int, str]] = []
+                for apid, (aticks, arss, acomm) in now_all.items():
+                    if apid in prev_all:
+                        d = aticks - prev_all[apid][0]
+                        if d < 0:
+                            d = 0
+                    else:
+                        d = 0  # new process: no baseline yet
+                    cpu_by_pid.append((100.0 * d / (CLK_TCK * elapsed), apid, arss, acomm))
+                all_sum = sum(c[0] for c in cpu_by_pid)
+                logged_sum = sum(v for v in proc_cpu.values() if v is not None)
+                cpu_by_pid.sort(reverse=True)
+                top15 = ";".join(
+                    f"{apid}:{_short_name(apid, acomm)}:{pcpu:.1f}:{arss}"
+                    for pcpu, apid, arss, acomm in cpu_by_pid[:TOP_N]
+                )
+                if len(_NAME_CACHE) > 4096:
+                    _NAME_CACHE.clear()
+                prev_all = now_all
+
                 row = [
                     str(epoch_ms),
                     wall,
@@ -432,6 +523,7 @@ class Sampler:
                 for name in TARGETS:
                     row.append(_fmt(proc_cpu[name]))
                     row.append(_fmt_int(proc_rss[name]))
+                row += [_fmt(all_sum), _fmt(logged_sum), _fmt(all_sum - logged_sum), top15]
                 out.write(",".join(row) + "\n")
                 out.flush()
 

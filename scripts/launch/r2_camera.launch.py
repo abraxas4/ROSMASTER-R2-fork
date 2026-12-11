@@ -32,8 +32,13 @@ def generate_launch_description():
     actions = [IncludeLaunchDescription(
         AnyLaunchDescriptionSource(os.path.join(
             get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
+        # 2026-12-11 (user approved 12:33): same camera args as r2_bringup.launch.py.
         launch_arguments={'publish_tf': 'false',
-                          'depth_width': '320', 'depth_height': '240'}.items())]
+                          'depth_width': '320', 'depth_height': '240',
+                          'depth_fps': '10',
+                          'enable_color': 'false', 'enable_ir': 'false',
+                          'enable_point_cloud': 'true',
+                          'enable_colored_point_cloud': 'false'}.items())]
     for parent, child, x, y, z, qx, qy, qz, qw in CAM_STATIC:
         actions.append(Node(
             package='tf2_ros', executable='static_transform_publisher',

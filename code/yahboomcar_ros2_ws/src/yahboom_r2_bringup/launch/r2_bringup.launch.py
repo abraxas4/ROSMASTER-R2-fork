@@ -112,8 +112,17 @@ def launch_setup(context, *args, **kwargs):
                 get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
             # depth 320x240: the 640x480 cloud (307k pts at ~11 Hz) starved controller_server
             # and the local costmap dropped laser messages; QVGA is 4x lighter.
+            # 2026-12-11 (user approved 12:33): CPU idle load was ~12 (6 cores). Color and IR are not
+            # used by any node (costmaps/collision_monitor read /camera/depth/points only), so
+            # enable_color/enable_ir are false; depth 30 -> 10 fps (costmap updates at 5 Hz).
+            # Point cloud stays on (enable_point_cloud true, uncolored). The driver log line
+            # 'set depth video mode ... @10Hz' shows whether 10 fps is a supported mode.
             launch_arguments={'publish_tf': 'false',
-                              'depth_width': '320', 'depth_height': '240'}.items()))
+                              'depth_width': '320', 'depth_height': '240',
+                              'depth_fps': '10',
+                              'enable_color': 'false', 'enable_ir': 'false',
+                              'enable_point_cloud': 'true',
+                              'enable_colored_point_cloud': 'false'}.items()))
         cam_static = [
             # parent, child, x, y, z, qx, qy, qz, qw
             ('camera_link', 'camera_depth_frame', '0', '0', '0', '0', '0', '0', '1'),

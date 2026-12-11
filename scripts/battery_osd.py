@@ -20,6 +20,8 @@ from pathlib import Path
 
 LOCK_PATH = '/tmp/r2_battery_osd.lock'
 DRIVER_FLAG = '/tmp/r2_serial_for_driver'
+TICK_MS_DEFAULT = 400
+TICK_MS_STACK_UP = 2000
 STATUS_FILE = '/tmp/r2_status.txt'
 SERIAL_DEVICE = '/dev/myserial'
 HOLD_WARN_INTERVAL_S = 10.0
@@ -467,6 +469,7 @@ def run_gui(src: VoltageSource) -> None:
         root.geometry(f'+{max(24, sw - w - 28)}+18')
 
     color_mode = {'v': 'green'}
+    tick_ms = {'v': TICK_MS_DEFAULT}
 
     def tick() -> None:
         v, ts, charge = src.get()
@@ -496,7 +499,18 @@ def run_gui(src: VoltageSource) -> None:
         else:
             extra = ''
         err.config(text=extra)
-        root.after(400, tick)
+        # 2026-12-11 (user approved 12:33): refresh every 2000 ms while the driver stack is up
+        # (/tmp/r2_serial_for_driver exists), 400 ms otherwise. One log line per switch.
+        want = TICK_MS_STACK_UP if os.path.exists(DRIVER_FLAG) else TICK_MS_DEFAULT
+        if want != tick_ms['v']:
+            _diag(
+                'info',
+                f'tick period {tick_ms["v"]} ms -> {want} ms '
+                f'(reason: driver flag {DRIVER_FLAG} '
+                f'{"present: stack up" if want == TICK_MS_STACK_UP else "absent: stack down"})',
+            )
+            tick_ms['v'] = want
+        root.after(tick_ms['v'], tick)
 
     root.after(100, place)
     root.after(200, tick)
