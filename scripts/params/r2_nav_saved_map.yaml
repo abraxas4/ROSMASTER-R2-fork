@@ -4,6 +4,7 @@
 #     Paths stay ~0.35 m from walls; chosen from the 2026-12-04 planner sweep.
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
 #   - global_costmap footprint_padding: 0.03 -> 0.01
+#   - 2026-12-13: progress_checker movement_time_allowance: 12.0 -> 5.0 (see comment there)
 #   - 2026-12-10: global_costmap track_unknown_space: true (was unset = false, so unmapped
 #     cells loaded as free) and GridBased allow_unknown: true -> false. On 12-10 08:11:23 the
 #     planner routed a 9.39 m detour through an unmapped, physically blocked area.
@@ -135,7 +136,9 @@ controller_server:
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.12
-      movement_time_allowance: 12.0
+      # 2026-12-13: 12.0 -> 5.0. On 12-13 07:16 the robot waited the full 12 s twice (stalls of
+      # 23 s and 15 s) before the recovery cleared the costmap; replanning itself took < 1 s.
+      movement_time_allowance: 5.0
     goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.30
