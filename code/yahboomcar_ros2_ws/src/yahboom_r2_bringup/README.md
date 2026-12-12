@@ -1,6 +1,6 @@
 # yahboom_r2_bringup: ROSMASTER R2를 공통 플랫폼 구조로 구동
 
-R2를 SWIRI·6족과 같은 구조(ros2_control + 표준 컨트롤러 + 센서 퓨전)로 돌리는 1단계 패키지입니다. STM32 펌웨어는 그대로 두고, Jetson 쪽 소프트웨어만 바꿉니다.
+R2를 로봇팔·6족과 같은 구조(ros2_control + 표준 컨트롤러 + 센서 퓨전)로 돌리는 1단계 패키지입니다. STM32 펌웨어는 그대로 두고, Jetson 쪽 소프트웨어만 바꿉니다.
 
 ## 1. 구조
 
@@ -200,13 +200,13 @@ flowchart LR
     A1["ackermann_steering_controller"] --> B1["R2SystemHardware<br/>Yahboom 시리얼 프레임"] --> C1["Yahboom 펌웨어"]
   end
   subgraph S2["2단계"]
-    A2["ackermann_steering_controller<br/>(그대로)"] --> B2["CANopen 마스터 hardware_interface<br/>(SWIRI와 같은 것)"] --> C2["STM32 펌웨어: CANopen + CiA 402<br/>0x6040/0x6041/0x60FF/0x607A/0x606C/0x6064"]
+    A2["ackermann_steering_controller<br/>(그대로)"] --> B2["CANopen 마스터 hardware_interface<br/>(로봇팔과 같은 것)"] --> C2["STM32 펌웨어: CANopen + CiA 402<br/>0x6040/0x6041/0x60FF/0x607A/0x606C/0x6064"]
   end
 ```
 
 - **바뀌는 것:**
   - STM32 펌웨어: `protocol.c`의 Yahboom 프레임 대신 CANopen 객체 사전과 CiA 402 상태기계를 넣습니다. 후륜은 CSV(속도 모드), 조향은 CSP(위치 모드)로 바뀝니다.
-  - 하드웨어 플러그인: `yahboom_r2_hardware` 대신 SWIRI용 CANopen hardware_interface를 씁니다. xacro의 `<plugin>`과 파라미터만 바꿉니다.
+  - 하드웨어 플러그인: `yahboom_r2_hardware` 대신 로봇팔용 CANopen hardware_interface를 씁니다. xacro의 `<plugin>`과 파라미터만 바꿉니다.
   - 연결: USB 시리얼 대신 보드의 CAN 포트(SN65HVD230)를 씁니다. 일반 CAN 1 Mbps입니다.
 - **그대로인 것:** URDF 조인트 이름, controllers yaml, EKF, Cartographer, launch 구조
 - 1단계에는 CiA 402가 없습니다. 지금은 Yahboom 고유 프레임(차체 속도 명령)을 ros2_control 인터페이스로 감싼 단계입니다.
