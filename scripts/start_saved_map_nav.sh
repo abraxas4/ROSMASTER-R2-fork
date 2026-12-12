@@ -510,6 +510,17 @@ setsid python3 "${SCRIPT_DIR}/lidar_watch.py" --out "${LIDAR_WATCH_LOG}" \
 # checks, before RViz / initial pose / Nav2 lifecycle, so the joystick works before the pose is set
 # (before: it started only after bt_navigator was active, so /cmd_vel had no publisher until then).
 if [[ "${STD_CMD}" == "1" ]]; then
+  # 2026-12-11 (prepared): wait until /scan and /odom run at normal rate before the command chain starts.
+  # Proposed values: /scan >= 5 Hz (same threshold as the LIDAR OK check above), /odom >= 20 Hz (normal ~30 Hz),
+  # each measured over a 3 s window, total wait per topic <= 30 s. Every result line (measured Hz, count,
+  # window, waited, timeout) goes to the screen and FLAGS_LOG. On timeout: WARN and start the chain anyway
+  # (the joystick chain is not blocked); nothing is stopped.
+  if ! python3 "${SCRIPT_DIR}/topic_rate_wait.py" --topic /scan --type scan --min-hz 5 --window 3 --timeout 30 --flags "${FLAGS_LOG}"; then
+    echo "WARN: /scan 이 30초 안에 5 Hz 이상이 되지 않았습니다. 명령 체인은 그대로 시작합니다. (${FLAGS_LOG})"
+  fi
+  if ! python3 "${SCRIPT_DIR}/topic_rate_wait.py" --topic /odom --type odom --min-hz 20 --window 3 --timeout 30 --flags "${FLAGS_LOG}"; then
+    echo "WARN: /odom 이 30초 안에 20 Hz 이상이 되지 않았습니다. 명령 체인은 그대로 시작합니다. (${FLAGS_LOG})"
+  fi
   echo "[1b/4] 속도 명령 체인: collision_monitor + twist_mux (초기 위치·Nav2를 기다리지 않음)..."
   CMD_LOG="${NAV_LOG_DIR}/cmd_chain_${NAV_RUN_TS}.log"
   LIMIT_LOG="${NAV_LOG_DIR}/limits_${NAV_RUN_TS}.log"

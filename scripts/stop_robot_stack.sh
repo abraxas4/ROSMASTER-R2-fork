@@ -135,6 +135,31 @@ _kill_pidfile /tmp/r2_lidar_watch.pid
 pkill -f '/scripts/nav_event_watcher.sh' 2>/dev/null || true
 pkill -f '/scripts/nav_perf_sampler.py' 2>/dev/null || true
 pkill -f '/scripts/nav_collision_if_log.py' 2>/dev/null || true
+# 2026-12-11 (prepared): nav_progress_if_log.py was left running after stop (seen 09:27 and 09:33).
+pkill -f '/scripts/nav_progress_if_log.py' 2>/dev/null || true
+
+# 2026-12-12 (user approved, [pt366u]): leftovers seen after earlier stops (start script, its
+# initial-pose waiter "python3 -", RViz with the nav config). nav_progress_if_log, nav_collision_if_log,
+# slip_stop_node and cmd_limit_watch are killed by the lines above.
+# Ancestors of this script are never killed (start_saved_map_nav.sh runs this from its EXIT trap).
+_anc=" $$ "
+_p="${PPID}"
+while [[ -n "${_p}" && "${_p}" != "0" && "${_p}" != "1" ]]; do
+  _anc+="${_p} "
+  _p="$(ps -o ppid= -p "${_p}" 2>/dev/null | tr -d ' ')"
+done
+_is_anc() { [[ "${_anc}" == *" $1 "* ]]; }
+pkill -f 'rviz2 -d /home/jetson/ROSMASTER-R2-fork/scripts/rviz/nav_saved_map.rviz' 2>/dev/null || true
+for _spid in $(pgrep -f '/scripts/start_saved_map_nav.sh' 2>/dev/null); do
+  _is_anc "${_spid}" && continue
+  # The initial-pose waiter is a foreground "python3 -" child; bash runs its EXIT trap only after it ends.
+  for _c in $(pgrep -P "${_spid}" 2>/dev/null); do
+    if [[ "$(tr '\0' ' ' < "/proc/${_c}/cmdline" 2>/dev/null)" == "python3 - "* ]]; then
+      kill "${_c}" 2>/dev/null || true
+    fi
+  done
+  kill "${_spid}" 2>/dev/null || true
+done
 
 # Stop motors and silence board beeper.
 python3 - <<'PY' 2>/dev/null || true

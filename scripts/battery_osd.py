@@ -9,6 +9,13 @@ holds no serial port, the serial-owner scan of /proc/*/fd runs every 10 s (was e
 ~61 ms CPU per scan, ~20 % of a core) and the window tick is 2000 ms (was 400 ms). The battery %
 stays on screen from the ROS /voltage topic. Mode changes are logged in battery_osd.log
 ('serial owner scan period ...', 'tick period ...').
+2026-12-12 (user approved, [pt366u]): with the ros2_control driver nothing publishes /voltage, so the
+window froze ("N초 전"). While the stack is up (flag present) and this process holds no serial port,
+the voltage is read at every window tick (2000 ms) from /dev/shm/r2_battery_v, which the
+yahboom_r2_hardware system plugin rewrites at ~1 Hz ("12.3\n", 0.1 V steps, atomic rename). One log
+line is written when the source switches to it. If that file is missing/stale/unreadable for
+SHM_STALE_CLOSE_S (30 s) while the stack is up, the window is closed (log line) instead of staying
+frozen.
 Diagnostic logs: ~/.ros/r2_logs/battery_osd.log and serial_owner.log
 (RotatingFileHandler, 1MB x 5). Applied on the next process start.
 """
@@ -30,6 +37,9 @@ TICK_MS_STACK_UP = 2000
 SCAN_S_DEFAULT = 0.5   # serial-owner scan period, stack down
 SCAN_S_STACK_UP = 10.0  # stack up and car None (user approved 2026-12-11 13:01)
 STATUS_FILE = '/tmp/r2_status.txt'
+SHM_FILE = '/dev/shm/r2_battery_v'   # written ~1 Hz by yahboom_r2_hardware (r2_system.cpp)
+SHM_FRESH_S = 5.0                    # file mtime older than this = stale
+SHM_STALE_CLOSE_S = 30.0             # stale/missing this long while stack is up -> close the window
 SERIAL_DEVICE = '/dev/myserial'
 HOLD_WARN_INTERVAL_S = 10.0
 
@@ -123,6 +133,8 @@ class VoltageSource:
         self._car = None
         self._hist: list[tuple[float, float]] = []
         self._flag_present = os.path.exists(DRIVER_FLAG)
+        self._shm_bad_since = 0.0
+        self._shm_state = 'unknown'
         self._source = 'none'
         self._last_hold_warn = 0.0
         self._scan_s = SCAN_S_DEFAULT
@@ -170,6 +182,40 @@ class VoltageSource:
         if old_m - new_m >= 0.09:
             return 'idle'
         return prev
+
+    def car_held(self) -> bool:
+        return self._car is not None
+
+    def poll_shm(self) -> str:
+        """Read SHM_FILE once (window tick, stack up, car not held). Returns ok/missing/stale/bad."""
+        now = time.time()
+        try:
+            st = os.stat(SHM_FILE)
+            age = now - st.st_mtime
+            txt = Path(SHM_FILE).read_text(encoding='utf-8').strip()
+            v = float(txt)
+        except FileNotFoundError:
+            state, detail = 'missing', 'file not found'
+        except Exception as e:
+            state, detail = 'bad', f'read/parse failed: {e!r}'
+        else:
+            if age > SHM_FRESH_S:
+                state, detail = 'stale', f'mtime age {age:.1f}s > {SHM_FRESH_S}s value={txt!r}'
+            elif v <= 0.2:
+                state, detail = 'bad', f'value {txt!r} <= 0.2'
+            else:
+                self._set(v)
+                self._set_source(SHM_FILE)
+                self._shm_bad_since = 0.0
+                return 'ok'
+        if not self._shm_bad_since:
+            self._shm_bad_since = now
+            _diag('warning', f'{SHM_FILE} {state}: {detail} (window closes after {SHM_STALE_CLOSE_S:.0f}s of this)')
+        self._shm_state = state
+        return state
+
+    def shm_bad_for(self) -> float:
+        return time.time() - self._shm_bad_since if self._shm_bad_since else 0.0
 
     def _owners(self) -> str:
         if _soc is None:
@@ -502,6 +548,15 @@ def run_gui(src: VoltageSource) -> None:
     tick_ms = {'v': TICK_MS_DEFAULT}
 
     def tick() -> None:
+        # Stack up (driver flag) and no serial port held here: voltage from /dev/shm/r2_battery_v.
+        if os.path.exists(DRIVER_FLAG) and not src.car_held():
+            if src.poll_shm() != 'ok' and not src._ros_ok and src.shm_bad_for() >= SHM_STALE_CLOSE_S:
+                _diag('warning',
+                      f'closing battery window: {SHM_FILE} {src._shm_state} for {src.shm_bad_for():.0f}s '
+                      'while the stack is up (a frozen window is worse than none)',
+                      also_owner=True)
+                root.destroy()
+                return
         v, ts, charge = src.get()
         p = pct_from_volts(v)
         age = time.time() - ts if ts else 1e9

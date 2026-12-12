@@ -78,8 +78,28 @@ NO_INFO = 255
 #    Events are never dropped; the written lines are the same as before.
 #  - the costmap-triggered replica evaluation runs at most once per EVAL_MIN_S (the 1 Hz _tick
 #    covers the rest) and the Nav2-log event queue is drained every DRAIN_S (was 0.05 s).
+#
+# 2026-12-12 (user approved, [pt366u] bug-fix round): measured during the 2026-12-11 14:47 Goal this
+# node used 29.3 % (max 43 %) of a core. The replica above models the RegulatedPurePursuit
+# controller, but the stack now runs MPPI (which logs no "detected collision ahead" line and has no
+# /lookahead_point), so the replica never produced a result ("no_lookahead_point_yet", 77 lines).
+#  - New default --mode light: NO subscriptions, NO TF listener, NO timers except the 0.25 s
+#    event drain. It only tails the Nav2 log and writes one line per Nav2 event: goal start/end,
+#    "detected collision ahead", controller abort/cancel, planner Ack timeout, transform failure,
+#    "Failed to make progress", behavior "Running backup". Nothing is evaluated or dropped.
+#  - --mode replica keeps the previous behavior (hot mode, RPP replica) for RPP experiments.
 EVAL_MIN_S = 1.0
 DRAIN_S = 0.1
+LIGHT_DRAIN_S = 0.25
+LIGHT_TAIL_S = 0.25
+# Nav2-log substrings that are written as one "nav2_event" line each in light mode.
+LIGHT_EVENT_KEYS = (
+    "detected collision ahead", "Received a goal, begin computing control effort",
+    "Aborting handle", "Reached the goal", "Goal succeeded", "Goal failed", "Goal was canceled",
+    "Failed to make progress", "Timed out while waiting for action server",
+    "Unable to transform goal pose", "Running backup", "backup completed", "Failed to backup",
+    "Collision Ahead", "collision ahead",
+)
 WARM_S = 0.6
 COOL_S = 10.0
 
@@ -185,10 +205,19 @@ class CollisionIfLog(Node):
         # Hardcoded value above is only a fallback until the first successful read.
         self.fp_source = "hardcoded_fallback"
         self.fp_param_txt = None
-        self._fp_cli = self.create_client(GetParameters, "/local_costmap/local_costmap/get_parameters")
+        self._fp_cli = (self.create_client(GetParameters, "/local_costmap/local_costmap/get_parameters")
+                        if a.mode != "light" else None)
         self._fp_pending = False
-        self.create_timer(5.0, self._poll_fp_param)
 
+        if a.mode == "light":
+            self.create_timer(LIGHT_DRAIN_S, self._drain)
+            threading.Thread(target=self._tail_nav2, daemon=True).start()
+            self._write(f"COL {_wall()} start node=r2_collision_if_log pid={os.getpid()} MODE=light "
+                        f"nav2_log={a.nav2_log} read_only=yes subscriptions=none tf_listener=none "
+                        f"timers=event_drain({1.0 / LIGHT_DRAIN_S:.0f}Hz) tail_poll={LIGHT_TAIL_S}s "
+                        f"events={list(LIGHT_EVENT_KEYS)} (RPP replica disabled: stack runs MPPI)", ev=True)
+            return
+        self.create_timer(5.0, self._poll_fp_param)
         self.create_subscription(Costmap, "/local_costmap/costmap_raw", self._on_costmap, 2)
         self.create_subscription(PointStamped, "/lookahead_point", self._on_carrot, 5)
         self.create_subscription(PathMsg, "/lookahead_collision_arc", self._on_arc, 5)
@@ -304,7 +333,11 @@ class CollisionIfLog(Node):
             while rclpy.ok():
                 line = f.readline()
                 if not line:
-                    time.sleep(0.05)
+                    time.sleep(LIGHT_TAIL_S if self.a.mode == "light" else 0.05)
+                    continue
+                if self.a.mode == "light":
+                    if any(k in line for k in LIGHT_EVENT_KEYS):
+                        self.ev.put(line.strip())
                     continue
                 if ("detected collision ahead" in line or "Received a goal, begin computing control effort" in line
                         or "Aborting handle" in line or "Reached the goal" in line or "Goal succeeded" in line
@@ -365,6 +398,16 @@ class CollisionIfLog(Node):
                 line = self.ev.get_nowait()
             except queue.Empty:
                 return
+            if self.a.mode == "light":
+                ns = ""
+                try:
+                    ns = line.split("] [")[2].split("]")[0]
+                except Exception:
+                    pass
+                coll = "ollision ahead" in line
+                self._write(f"COL {_wall()} {'NAV2_COLLISION' if coll else 'nav2_event'} nav2_ros_time={ns} "
+                            f"line={line[:300]}", ev=True, ros=coll)
+                continue
             if "Received a goal, begin computing control effort" in line:
                 self.active = True
                 self.goal_t = time.time()
@@ -664,6 +707,8 @@ def main() -> None:
     ap.add_argument("--nav2-log", required=True)
     ap.add_argument("--events", default="")
     ap.add_argument("--pid-file", default="/tmp/r2_collision_if_log.pid")
+    ap.add_argument("--mode", choices=("light", "replica"), default="light",
+                    help="light (default): tail Nav2 log only, no subscriptions; replica: old RPP replica (hot mode)")
     ap.add_argument("--desired-v", type=float, default=0.18)
     ap.add_argument("--lookahead-time", type=float, default=1.5)
     ap.add_argument("--min-lookahead", type=float, default=0.30)
@@ -694,7 +739,8 @@ def main() -> None:
         except Exception:
             pass
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

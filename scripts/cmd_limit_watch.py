@@ -50,7 +50,13 @@ class Watch(Node):
         stamp = datetime.datetime.now().strftime('%H:%M:%S.%f')[:-3]
         if self.fh:
             self.fh.write('%s %s\n' % (stamp, text))
-        (self.get_logger().warn if warn else self.get_logger().info)(text)
+        # rclpy keys a logger context on the call site (file, function, line) and raises
+        # ValueError('Logger severity cannot be changed between calls.') if the same line is
+        # later used with another severity. info and warn therefore need separate lines.
+        if warn:
+            self.get_logger().warn(text)
+        else:
+            self.get_logger().info(text)
 
     def _fresh(self, t, now):
         x = self.last.get(t)

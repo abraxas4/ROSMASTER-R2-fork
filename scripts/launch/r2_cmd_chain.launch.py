@@ -49,7 +49,13 @@ def _setup(context, *args, **kwargs):
             output='screen',
             parameters=[{'use_sim_time': False,
                          'autostart': True,
-                         'node_names': ['collision_monitor']}]),
+                         'node_names': ['collision_monitor'],
+                         # 2026-12-11 (prepared): bond wait 4.0 s (Humble default, current value) -> 10.0 s.
+                         # attempt_respawn_reconnection is already true and bond_respawn_max_duration 10.0
+                         # on the running lifecycle_manager_collision_monitor (ros2 param dump 09:47).
+                         'bond_timeout': 10.0,
+                         'attempt_respawn_reconnection': True,
+                         'bond_respawn_max_duration': 10.0}]),
         Node(
             package='twist_mux',
             executable='twist_mux',
