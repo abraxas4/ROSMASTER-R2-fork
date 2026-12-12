@@ -1,0 +1,42 @@
+# Overlay on r2_nav_saved_map.yaml, applied by start_saved_map_nav.sh when STD_CMD=1
+# (scripts/nav_params_overlay.py writes the merged file; the base file is not edited).
+# Start values. Change them only with a logged field run.
+
+# Standard-list item 2: the velocity_smoother ran on Humble defaults
+# (max 0.5 m/s, accel 2.5 m/s^2), far above what R2 drives (RPP 0.18 m/s).
+# Decel is larger than accel so the smoother never delays a slow-down much.
+# collision_monitor sits after the smoother, so its stops are not rate-limited.
+# Ackermann yaw rate at 0.30 m/s and R 0.35 m is about 0.86 rad/s.
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: False
+    smoothing_frequency: 20.0
+    scale_velocities: False
+    feedback: "OPEN_LOOP"        # CLOSED_LOOP after /odom is checked (standard-list item 3)
+    max_velocity: [0.30, 0.0, 1.0]
+    min_velocity: [-0.15, 0.0, -1.0]
+    max_accel: [0.5, 0.0, 1.5]
+    max_decel: [-1.0, 0.0, -2.0]
+    odom_topic: "odom"
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
+
+# Standard-list item 6: AMCL used laser_min_range -1 / max 100 (= whatever the driver reports;
+# the YDLIDAR launch reports 0.01-64 m). 0.20 m matches costmap obstacle_min_range (near-lidar
+# floor/mat noise); 12 m keeps indoor returns and drops weak far ones.
+amcl:
+  ros__parameters:
+    laser_min_range: 0.20
+    laser_max_range: 12.0
+
+# Global costmap scan source used the ROS 1 names obstacle_range / raytrace_range, which the
+# Humble ObstacleLayer ignores (it fell back to obstacle_max_range 2.5 / raytrace_max_range 3.0).
+# Same values as the local costmap, with the Humble names.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      obstacle_layer:
+        scan:
+          obstacle_max_range: 3.0
+          raytrace_max_range: 4.0

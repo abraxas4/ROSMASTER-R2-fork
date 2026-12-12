@@ -103,8 +103,48 @@ def launch_setup(context, *args, **kwargs):
     # ---------------- Depth camera (Orbbec Astra Plus) ----------------
     if use_camera:
         # same as scripts/start_camera.sh
-        actions.append(IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(
-            get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml'))))
+        # publish_tf:=false: the driver's 10 Hz dynamic /tf gave camera_color_frame two
+        # parents (camera_link and camera_depth_frame) and the local costmap dropped most
+        # laser/depth messages. Camera frames are static here instead (values read from the
+        # driver's own /tf on 2026-11-24); URDF owns base_link -> camera_link.
+        actions.append(IncludeLaunchDescription(
+            AnyLaunchDescriptionSource(os.path.join(
+                get_package_share_directory('astra_camera'), 'launch', 'astro_pro_plus.launch.xml')),
+            # depth 320x240: the 640x480 cloud (307k pts at ~11 Hz) starved controller_server
+            # and the local costmap dropped laser messages; QVGA is 4x lighter.
+            # 2026-12-11 (user approved 12:33): CPU idle load was ~12 (6 cores). Color and IR are not
+            # used by any node (costmaps/collision_monitor read /camera/depth/points only), so
+            # enable_color/enable_ir are false; depth stays 320x240@30 (driver has no slower mode).
+            # Point cloud stays on (enable_point_cloud true, uncolored). The driver log line
+            # 'set depth video mode ... @10Hz' shows whether 10 fps is a supported mode.
+            launch_arguments={'publish_tf': 'false',
+                              # 2026-12-11 (user delegated 13:11): 320x240 -> 160x120 @30 (supported mode) to cut point-cloud
+                              # size 4x; idle load1 was still 6.5 > 6. Costmap cell is 5 cm; 160x120 pixel spacing
+                              # is ~1.4 cm at 2 m (calculation), points still reach the costmaps at >= 5 Hz.
+                              'depth_width': '160', 'depth_height': '120',
+                              # 2026-12-11 (user approved 13:01): depth_fps removed (driver has no
+                              # 10/15 fps mode: 320x240 only @30); use_uvc_camera false stops the UVC
+                              # color stream (enable_color alone does not).
+                              'use_uvc_camera': 'false',
+                              'enable_color': 'false', 'enable_ir': 'false',
+                              'enable_point_cloud': 'true',
+                              'enable_colored_point_cloud': 'false'}.items()))
+        cam_static = [
+            # parent, child, x, y, z, qx, qy, qz, qw
+            ('camera_link', 'camera_depth_frame', '0', '0', '0', '0', '0', '0', '1'),
+            ('camera_link', 'camera_color_frame', '-0.001407', '0.024868', '-0.000057',
+             '0.000956', '0.004227', '0.001073', '0.999990'),
+            ('camera_depth_frame', 'camera_depth_optical_frame', '0', '0', '0',
+             '-0.5', '0.5', '-0.5', '0.5'),
+            ('camera_color_frame', 'camera_color_optical_frame', '0', '0', '0',
+             '-0.5', '0.5', '-0.5', '0.5'),
+        ]
+        for parent, child, x, y, z, qx, qy, qz, qw in cam_static:
+            actions.append(Node(
+                package='tf2_ros', executable='static_transform_publisher',
+                name=f'{child}_static_tf',
+                arguments=['--x', x, '--y', y, '--z', z, '--qx', qx, '--qy', qy, '--qz', qz,
+                           '--qw', qw, '--frame-id', parent, '--child-frame-id', child]))
 
     if use_depth_scan:
         actions.append(Node(

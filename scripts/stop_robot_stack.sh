@@ -3,9 +3,25 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# 2026-12-09: one line per call (who stopped the stack): KST time, parent and grandparent.
+_stop_call_log() {
+  local d="${NAV_LOG_DIR:-${HOME}/r2_exports/nav_logs}"
+  mkdir -p "$d" 2>/dev/null || return 0
+  local pp="${PPID}" gp
+  gp="$(ps -o ppid= -p "${pp}" 2>/dev/null | tr -d ' ')"
+  _proc() {
+    local p="$1"
+    [[ -n "$p" && -r "/proc/$p/cmdline" ]] || { echo "pid=${p:-?} (gone)"; return; }
+    echo "pid=$p comm=$(ps -o comm= -p "$p" 2>/dev/null) cmdline=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)"
+  }
+  echo "$(date '+%Y-%m-%d %H:%M:%S.%3N %Z') stop_robot_stack called: parent[$(_proc "${pp}")] grandparent[$(_proc "${gp}")]" \
+    >> "$d/stop_calls.log" 2>/dev/null || true
+}
+_stop_call_log
+
 echo "Stopping robot ROS stack..."
 
-if pgrep -x cartographer_node >/dev/null 2>&1; then
+if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
   echo "Cartographer is running — saving map before stop..."
   bash "$SCRIPT_DIR/save_cartographer_map.sh" || echo "WARN: map save failed; continuing stop"
 fi
@@ -22,7 +38,7 @@ pkill -f 'yahboomcar_bringup/Ackman_driver' 2>/dev/null || true
 pkill -f 'yahboomcar_bringup/Mcnamu_driver' 2>/dev/null || true
 pkill -f 'yahboomcar_ctrl/yahboom_joy' 2>/dev/null || true
 pkill -x joy_node 2>/dev/null || true
-pkill -x imu_filter_madgwick_node 2>/dev/null || true
+pkill -f 'imu_filter_madgwick/imu_filter_madgwick_node' 2>/dev/null || true  # -x fails: comm truncated to 15 chars
 pkill -f 'base_node_R2' 2>/dev/null || true
 pkill -f 'robot_state_publisher' 2>/dev/null || true
 pkill -f 'joint_state_publisher' 2>/dev/null || true
@@ -40,11 +56,52 @@ pkill -x cartographer_node 2>/dev/null || true
 pkill -x cartographer_occupancy_grid_node 2>/dev/null || true
 pkill -f 'cartographer_ros/cartographer_node' 2>/dev/null || true
 pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
-pkill -f 'scripts/mapping_speed_guard.py' 2>/dev/null || true
-pkill -f 'scripts/tf_to_odom.py' 2>/dev/null || true
-pkill -f 'scripts/slip_stop.py' 2>/dev/null || true
-pkill -f 'scripts/log_ackermann_calib.py' 2>/dev/null || true
+pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
+pkill -f '/tf_to_odom.py' 2>/dev/null || true
+pkill -f '/slip_stop.py' 2>/dev/null || true
+pkill -f 'yahboom_r2_bringup/slip_stop_node' 2>/dev/null || true  # 2026-12-11 C++ port
+pkill -f '/lidar_watch.py' 2>/dev/null || true  # 2026-12-09 read-only /scan monitor
+# 2026-12-08 STD_CMD / DRIVER=ros2_control / USE_CAMERA processes (start_saved_map_nav.sh switches)
+pkill -f 'r2_cmd_chain.launch.py' 2>/dev/null || true
+pkill -f '/cmd_limit_watch.py' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/twist_mux/twist_mux' 2>/dev/null || true
+pkill -f 'r2_ros2_control_stack.launch.py' 2>/dev/null || true
+pkill -f 'r2_bringup.launch.py' 2>/dev/null || true
+pkill -f 'controller_manager/spawner' 2>/dev/null || true
+pkill -f 'controller_manager/ros2_control_node' 2>/dev/null || true
+pkill -f 'r2_camera.launch.py' 2>/dev/null || true
+pkill -f 'nav2_bringup_r2.launch.py' 2>/dev/null || true
+pkill -f '/log_ackermann_calib.py' 2>/dev/null || true
+# Stop mapping bag first so metadata.yaml is written (record_mapping_bag.sh: kill -TERM <pid>).
+RECORD_STATE="${BAG_ROOT:-/data/bags}/.recording"
+if [[ -f "${RECORD_STATE}" ]]; then
+  rec_pid="$(awk -F= '/^pid=/{print $2}' "${RECORD_STATE}" | tail -1 || true)"
+  if [[ -n "${rec_pid}" ]]; then
+    kill -TERM "${rec_pid}" 2>/dev/null || true
+  fi
+fi
+pkill -f '/record_mapping_bag.sh' 2>/dev/null || true
+
+# Nav2: do not use pkill -x — comm is truncated to 15 chars
+# (waypoint_follower, lifecycle_manager, behavior_server, ...).
+# Kill both the composed container (use_composition:=True) and the
+# standalone node exe paths used by start_saved_map_nav.sh
+# (use_composition:=False).
 pkill -f 'nav2_bringup' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/rclcpp_components/component_container_isolated' 2>/dev/null || true
+pkill -f '__node:=nav2_container' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_controller/controller_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_planner/planner_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_bt_navigator/bt_navigator' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_waypoint_follower/waypoint_follower' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_map_server/map_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_amcl/amcl' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_lifecycle_manager/lifecycle_manager' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_behaviors/behavior_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_smoother/smoother_server' 2>/dev/null || true
+pkill -f '/opt/ros/humble/lib/nav2_velocity_smoother/velocity_smoother' 2>/dev/null || true
+# Fallback short patterns (already used by this script).
 pkill -f 'controller_server' 2>/dev/null || true
 pkill -f 'planner_server' 2>/dev/null || true
 pkill -f 'bt_navigator' 2>/dev/null || true
@@ -52,6 +109,57 @@ pkill -f 'waypoint_follower' 2>/dev/null || true
 pkill -f 'lifecycle_manager' 2>/dev/null || true
 pkill -f 'map_server' 2>/dev/null || true
 pkill -f 'amcl' 2>/dev/null || true
+pkill -f 'behavior_server' 2>/dev/null || true
+pkill -f 'smoother_server' 2>/dev/null || true
+pkill -f 'velocity_smoother' 2>/dev/null || true
+
+# Read-only diagnostic loggers started by start_saved_map_nav.sh.
+# Do not pkill tegrastats by name (that could be a user's own session).
+_kill_pidfile() {
+  local f="$1"
+  if [[ -f "$f" ]]; then
+    local pid
+    pid="$(tr -dc '0-9' < "$f" 2>/dev/null || true)"
+    if [[ -n "$pid" ]]; then
+      kill "$pid" 2>/dev/null || true
+      kill -TERM -- "-$pid" 2>/dev/null || true
+    fi
+    rm -f "$f"
+  fi
+}
+_kill_pidfile /tmp/r2_nav_event_watcher.pid
+_kill_pidfile /tmp/r2_nav_perf_sampler.pid
+_kill_pidfile /tmp/r2_nav_tegrastats.pid
+_kill_pidfile /tmp/r2_collision_if_log.pid
+_kill_pidfile /tmp/r2_lidar_watch.pid
+pkill -f '/scripts/nav_event_watcher.sh' 2>/dev/null || true
+pkill -f '/scripts/nav_perf_sampler.py' 2>/dev/null || true
+pkill -f '/scripts/nav_collision_if_log.py' 2>/dev/null || true
+# 2026-12-11 (prepared): nav_progress_if_log.py was left running after stop (seen 09:27 and 09:33).
+pkill -f '/scripts/nav_progress_if_log.py' 2>/dev/null || true
+
+# 2026-12-12 (user approved, [pt366u]): leftovers seen after earlier stops (start script, its
+# initial-pose waiter "python3 -", RViz with the nav config). nav_progress_if_log, nav_collision_if_log,
+# slip_stop_node and cmd_limit_watch are killed by the lines above.
+# Ancestors of this script are never killed (start_saved_map_nav.sh runs this from its EXIT trap).
+_anc=" $$ "
+_p="${PPID}"
+while [[ -n "${_p}" && "${_p}" != "0" && "${_p}" != "1" ]]; do
+  _anc+="${_p} "
+  _p="$(ps -o ppid= -p "${_p}" 2>/dev/null | tr -d ' ')"
+done
+_is_anc() { [[ "${_anc}" == *" $1 "* ]]; }
+pkill -f 'rviz2 -d /home/jetson/ROSMASTER-R2-fork/scripts/rviz/nav_saved_map.rviz' 2>/dev/null || true
+for _spid in $(pgrep -f '/scripts/start_saved_map_nav.sh' 2>/dev/null); do
+  _is_anc "${_spid}" && continue
+  # The initial-pose waiter is a foreground "python3 -" child; bash runs its EXIT trap only after it ends.
+  for _c in $(pgrep -P "${_spid}" 2>/dev/null); do
+    if [[ "$(tr '\0' ' ' < "/proc/${_c}/cmdline" 2>/dev/null)" == "python3 - "* ]]; then
+      kill "${_c}" 2>/dev/null || true
+    fi
+  done
+  kill "${_spid}" 2>/dev/null || true
+done
 
 # Stop motors and silence board beeper.
 python3 - <<'PY' 2>/dev/null || true

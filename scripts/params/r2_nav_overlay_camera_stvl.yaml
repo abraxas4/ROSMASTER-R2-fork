@@ -1,0 +1,81 @@
+# Overlay: USE_CAMERA=1 with CAMERA_LAYER=stvl. NOT TESTED ON THE ROBOT YET (written 2026-12-13).
+# Needs the package: ros-humble-spatio-temporal-voxel-layer (plus its openvdb_vendor dependency).
+# Same job as r2_nav_overlay_camera.yaml, but the camera goes into a Spatio-Temporal Voxel Layer
+# (STVL, Steve Macenski) instead of the Nav2 VoxelLayer, so camera marks expire by themselves.
+#
+# Why (2026-12-13 07:16:43-07:17:05): a person walked 1.3-1.9 m in front of the robot. The camera
+# marked voxels 0.13-0.7 m high. After the person left, 110 of 157 cells stayed marked: the lidar
+# only clears voxels at its own height, and the camera never looked at that spot again. The robot
+# stood 15 s until the recovery cleared the whole costmap.
+#
+#   local : obstacle_layer (lidar, 2D, from the base file) + stvl_layer (camera) + inflation
+#   global: same as r2_nav_overlay_camera.yaml (ObstacleLayer with scan + depth_camera)
+#
+# voxel_decay: a voxel that is not seen again disappears after this many seconds. Inside the
+# camera's current view an empty voxel disappears decay_acceleration times faster.
+# Trade-off: a low object that has entered the camera's 0.6 m blind zone is also forgotten after
+# voxel_decay seconds. At 0.25 m/s the robot covers 0.6 m in 2.4 s, so 8 s keeps it while passing.
+# Camera numbers: 160x120 depth, fx 145.2 -> horizontal FOV 57.7 deg (1.007 rad),
+# vertical FOV 44.9 deg (0.784 rad); valid depth starts at 0.6 m.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      plugins: ["obstacle_layer", "stvl_layer", "inflation_layer"]
+      stvl_layer:
+        plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
+        enabled: true
+        voxel_decay: 8.0           # seconds (linear model)
+        decay_model: 0             # 0 = linear, 1 = exponential, 2 = persistent
+        voxel_size: 0.05
+        track_unknown_space: false
+        mark_threshold: 0
+        update_footprint_enabled: true
+        combination_method: 1      # 1 = max, 0 = override
+        origin_z: 0.0
+        publish_voxel_map: false
+        transform_tolerance: 0.2
+        mapping_mode: false
+        map_save_duration: 60.0
+        observation_sources: depth_mark depth_clear
+        depth_mark:
+          data_type: PointCloud2
+          topic: /camera/depth/points
+          marking: true
+          clearing: false
+          obstacle_range: 2.0
+          min_obstacle_height: 0.04
+          max_obstacle_height: 0.8
+          expected_update_rate: 0.0
+          observation_persistence: 0.0
+          inf_is_valid: false
+          filter: "passthrough"
+          voxel_min_points: 0
+          clear_after_reading: true
+        depth_clear:
+          data_type: PointCloud2
+          topic: /camera/depth/points
+          marking: false
+          clearing: true
+          min_z: 0.6
+          max_z: 2.5
+          vertical_fov_angle: 0.78
+          vertical_fov_padding: 0.05
+          horizontal_fov_angle: 1.0
+          decay_acceleration: 5.0
+          model_type: 0            # 0 = depth camera, 1 = 3D lidar
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      obstacle_layer:
+        observation_sources: scan depth_camera
+        depth_camera:
+          topic: /camera/depth/points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.04
+          max_obstacle_height: 0.8
+          obstacle_min_range: 0.6
+          obstacle_max_range: 2.0
+          raytrace_min_range: 0.6
+          raytrace_max_range: 2.5
+          clearing: True
+          marking: True

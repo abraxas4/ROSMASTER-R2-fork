@@ -3,6 +3,7 @@
 
 #public lib
 import os
+import math
 import time
 import getpass
 import threading
@@ -27,9 +28,25 @@ class JoyTeleop(Node):
 		self.linear_Gear = 1
 		self.angular_Gear = 1
 		
+		# 2026-12-08 (STD_CMD / DRIVER=ros2_control). Defaults keep the old behaviour.
+		#   r2_cmd_vel_topic : output topic. STD_CMD sets /cmd_vel_joy (twist_mux input).
+		#   r2_standard_twist: False = Yahboom form (linear.y = steer, understood only by
+		#                      Ackman_driver_R2.py). True = standard Twist for ros2_control:
+		#                      angular.z = vx * tan(steer) / wheelbase (no steering at vx = 0).
+		self.declare_parameter('r2_cmd_vel_topic', 'cmd_vel')
+		self.declare_parameter('r2_standard_twist', False)
+		self.declare_parameter('r2_steer_max_rad', 0.6)   # yahboom_r2_hardware max_steer
+		self.declare_parameter('r2_wheelbase', 0.235)     # R2 wheelbase [m]
+		cmd_topic = self.get_parameter('r2_cmd_vel_topic').get_parameter_value().string_value or 'cmd_vel'
+		self.standard_twist = self.get_parameter('r2_standard_twist').get_parameter_value().bool_value
+		self.steer_max = self.get_parameter('r2_steer_max_rad').get_parameter_value().double_value
+		self.wheelbase = self.get_parameter('r2_wheelbase').get_parameter_value().double_value
+		self.get_logger().info('cmd topic %s, twist form %s' % (
+			cmd_topic, 'standard (angular.z)' if self.standard_twist else 'Yahboom (linear.y steer)'))
+
 		#create pub
 		self.pub_goal = self.create_publisher(GoalID,"move_base/cancel",10)
-		self.pub_cmdVel = self.create_publisher(Twist,'cmd_vel',  10)
+		self.pub_cmdVel = self.create_publisher(Twist, cmd_topic, 10)
 		self.pub_Buzzer = self.create_publisher(Bool,"Buzzer",  1)
 		self.pub_JoyState = self.create_publisher(Bool,"JoyState",  10)
 		self.pub_RGBLight = self.create_publisher(Int32,"RGBLight" , 10)
@@ -75,10 +92,14 @@ class JoyTeleop(Node):
 			Buzzer_ctrl.data =self.Buzzer_active
 			for i in range(3): self.pub_Buzzer.publish(Buzzer_ctrl)
         #linear Gear control
-		if joy_data.buttons[13] == 1:
-			if self.linear_Gear == 1.0: self.linear_Gear = 1.0 / 4
-			elif self.linear_Gear == 1.0 / 3: self.linear_Gear = 2.0 / 4
-			elif self.linear_Gear == 2.0 / 3: self.linear_Gear = 1
+		# 2026-11-30: old chain got stuck at 1/4 after one press. Cycle 1/4 -> 1/2 -> 3/4 -> 1.
+		pressed = joy_data.buttons[13] == 1
+		if pressed and not getattr(self, '_gear_btn_prev', False):
+			gears = [0.25, 0.5, 0.75, 1.0]
+			i = min(range(len(gears)), key=lambda k: abs(gears[k] - self.linear_Gear))
+			self.linear_Gear = gears[(i + 1) % len(gears)]
+			self.get_logger().info('linear gear %.2f -> max %.3f m/s' % (self.linear_Gear, self.xspeed_limit * self.linear_Gear))
+		self._gear_btn_prev = pressed
         # angular Gear control
 		if joy_data.buttons[14] == 1:
 			if self.angular_Gear == 1.0: self.angular_Gear = 1.0 / 4
@@ -95,7 +116,13 @@ class JoyTeleop(Node):
 		elif ylinear_speed < -self.yspeed_limit: ylinear_speed = -self.yspeed_limit
 		twist = Twist()
 		twist.linear.x = xlinear_speed
-		twist.linear.y = ylinear_speed
+		if self.standard_twist:
+			# stick fraction of the steer lock -> steering angle -> yaw rate (bicycle model)
+			frac = ylinear_speed / self.yspeed_limit if self.yspeed_limit > 0 else 0.0
+			steer = max(-1.0, min(1.0, frac)) * self.steer_max
+			twist.angular.z = xlinear_speed * math.tan(steer) / self.wheelbase
+		else:
+			twist.linear.y = ylinear_speed
 		if self.Joy_active:
 			self.pub_cmdVel.publish(twist)
         
@@ -125,7 +152,7 @@ class JoyTeleop(Node):
 			elif self.angular_Gear == 1.0 / 2: self.angular_Gear = 3.0 / 4
 			elif self.angular_Gear == 3.0 / 4: self.angular_Gear = 1.0
 		xlinear_speed = self.filter_data(joy_data.axes[1]) * self.xspeed_limit * self.linear_Gear
-		ylinear_speed = self.filter_data(joy_data.axes[0]) * self.yspeed_limit
+		ylinear_speed = self.filter_data(joy_data.axes[0]) * self.yspeed_limit * self.linear_Gear
 		angular_speed = self.filter_data(joy_data.axes[3]) * self.angular_speed_limit * self.angular_Gear
 		if xlinear_speed > self.xspeed_limit: xlinear_speed = self.xspeed_limit
 		elif xlinear_speed < -self.xspeed_limit: xlinear_speed = -self.xspeed_limit
