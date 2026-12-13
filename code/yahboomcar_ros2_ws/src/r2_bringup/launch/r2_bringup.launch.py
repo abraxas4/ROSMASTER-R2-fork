@@ -129,6 +129,15 @@ def launch_setup(context, *args, **kwargs):
                               'enable_color': 'false', 'enable_ir': 'false',
                               'enable_point_cloud': 'true',
                               'enable_colored_point_cloud': 'false'}.items()))
+        # 2026-12-13 (Claude request, user approved): ONE 5 Hz copy of the point cloud. Costmap,
+        # collision_monitor and the bag recorder read /camera/depth/points_5hz; the raw topic
+        # (307 kB x 13-25/s) then has a single subscriber. a024: camera off -> total CPU 86.9 -> 52.4 %.
+        # Node() runs /opt/ros/humble/lib/topic_tools/throttle directly (no 'ros2 run' wrapper, whose
+        # child survived SIGINT as an orphan, 2026-12-13 10:38). Humble: <type> <input> <rate> <output>.
+        actions.append(Node(
+            package='topic_tools', executable='throttle', name='depth_points_throttle_5hz',
+            output='screen',
+            arguments=['messages', '/camera/depth/points', '5.0', '/camera/depth/points_5hz']))
         cam_static = [
             # parent, child, x, y, z, qx, qy, qz, qw
             ('camera_link', 'camera_depth_frame', '0', '0', '0', '0', '0', '0', '1'),

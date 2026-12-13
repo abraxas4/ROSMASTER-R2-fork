@@ -121,7 +121,8 @@ for info in /camera/color/camera_info /camera/depth/camera_info; do
 done
 # 2026-12-11: /camera/depth/points recorded as is (no topic_tools throttle; full rate, about 10 Hz).
 # 2026-12-13 (RECORD_CLOUD_HZ, approved "가"): point cloud recording rate.
-#   N>0 (default 2): topic_tools throttle republishes /camera/depth/points at N Hz on
+#   N>0 (default 2): topic_tools throttle republishes /camera/depth/points_5hz (the 5 Hz copy made by
+#                    r2_bringup.launch.py, 2026-12-13; the raw topic is NOT subscribed) at N Hz on
 #                    /camera/depth/points_rec, and only points_rec is recorded.
 #   0             : point cloud not recorded.
 #   full          : original /camera/depth/points recorded as before (no throttle).
@@ -152,14 +153,16 @@ elif [[ "${CLOUD_MODE}" == "throttle" ]]; then
 else
   echo "깊이 포인트클라우드: 기록하지 않음 (RECORD_CLOUD_HZ=0)"
 fi
-if topic_exists /camera/depth/points; then
+CLOUD_IN=/camera/depth/points
+[[ "${CLOUD_MODE}" == "throttle" ]] && CLOUD_IN=/camera/depth/points_5hz
+if topic_exists "${CLOUD_IN}"; then
   if [[ "${CLOUD_MODE}" == "full" ]]; then
     echo "깊이 포인트클라우드(/camera/depth/points): 원본 그대로 기록 (RECORD_CLOUD_HZ=full)"
   elif [[ "${CLOUD_MODE}" == "throttle" ]]; then
-    echo "깊이 포인트클라우드: /camera/depth/points 를 ${RECORD_CLOUD_HZ} Hz 로 솎아 /camera/depth/points_rec 로 기록"
+    echo "깊이 포인트클라우드: /camera/depth/points_5hz 를 ${RECORD_CLOUD_HZ} Hz 로 솎아 /camera/depth/points_rec 로 기록"
   fi
 else
-  echo "경고: /camera/depth/points 토픽이 지금 없습니다. 생기면 이어서 기록합니다."
+  echo "경고: ${CLOUD_IN} 토픽이 지금 없습니다(RECORD_CLOUD_HZ=0 이면 무시). 생기면 이어서 기록합니다."
   CAM_WARN=1
 fi
 
@@ -249,7 +252,9 @@ stop_throttle() {
     fi
     wait "${THROTTLE_PID}" 2>/dev/null || true
     # also catch any throttle left over from this recording (e.g. re-parented child)
-    pkill -INT -f '^/opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points ' 2>/dev/null || true
+    # 2026-12-13: match ONLY the recording throttle (output points_rec). The bringup throttle
+    # '... messages /camera/depth/points 5.0 /camera/depth/points_5hz' must never be killed here.
+    pkill -INT -f '^/opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points_5hz [0-9.]+ /camera/depth/points_rec( |$)' 2>/dev/null || true
     sleep 0.5
     if kill -0 "${THROTTLE_PID}" 2>/dev/null; then
       echo "경고: throttle(pid ${THROTTLE_PID}) 가 종료되지 않았습니다." >&2
@@ -310,7 +315,7 @@ if [[ "${CLOUD_MODE}" == "throttle" ]]; then
   # (verified 2026-12-13: 'messages /camera/depth/points 2 /camera/depth/points_rec' -> points_rec about 2 Hz).
   # Run the throttle binary directly (not via 'ros2 run'): 'ros2 run' is a wrapper whose child
   # /opt/ros/humble/lib/topic_tools/throttle survived when the wrapper got SIGINT (orphan seen 2026-12-13 10:38).
-  /opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points "${RECORD_CLOUD_HZ}" /camera/depth/points_rec \
+  /opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points_5hz "${RECORD_CLOUD_HZ}" /camera/depth/points_rec \
     > "${BAG_DIR}_throttle.log" 2>&1 &
   THROTTLE_PID=$!
   sleep 1

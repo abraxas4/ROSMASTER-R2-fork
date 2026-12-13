@@ -5,7 +5,8 @@ Same settings as the use_camera block in r2_bringup/launch/r2_bringup.launch.py
   - publish_tf:=false and static camera frames (the driver's dynamic /tf gave
     camera_color_frame two parents and the costmap dropped messages, 2026-11-24)
   - depth 320x240: the 640x480 cloud starved controller_server on the Orin
-URDF owns base_link -> camera_link. Point cloud: /camera/depth/points.
+URDF owns base_link -> camera_link. Point cloud: /camera/depth/points (raw), /camera/depth/points_5hz (throttled copy used by
+costmap, collision_monitor and bag recording, 2026-12-13).
 Depth range of the Astra Pro Plus: 0.6 - 8 m (nothing closer than 0.6 m is seen).
 """
 
@@ -41,6 +42,15 @@ def generate_launch_description():
                           'enable_color': 'false', 'enable_ir': 'false',
                           'enable_point_cloud': 'true',
                           'enable_colored_point_cloud': 'false'}.items())]
+    # 2026-12-13 (Claude request, user approved): ONE 5 Hz copy of the point cloud. Costmap,
+    # collision_monitor and the bag recorder read /camera/depth/points_5hz; the raw topic
+    # (307 kB x 13-25/s) then has a single subscriber. a024: camera off -> total CPU 86.9 -> 52.4 %.
+    # Node() runs /opt/ros/humble/lib/topic_tools/throttle directly (no 'ros2 run' wrapper, whose
+    # child survived SIGINT as an orphan, 2026-12-13 10:38). Humble: <type> <input> <rate> <output>.
+    actions.append(Node(
+        package='topic_tools', executable='throttle', name='depth_points_throttle_5hz',
+        output='screen',
+        arguments=['messages', '/camera/depth/points', '5.0', '/camera/depth/points_5hz']))
     for parent, child, x, y, z, qx, qy, qz, qw in CAM_STATIC:
         actions.append(Node(
             package='tf2_ros', executable='static_transform_publisher',

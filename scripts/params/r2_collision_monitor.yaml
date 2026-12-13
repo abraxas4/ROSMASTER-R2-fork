@@ -62,7 +62,7 @@ collision_monitor:
       enabled: True
     pointcloud:
       type: "pointcloud"
-      topic: "/camera/depth/points"
+      topic: "/camera/depth/points_5hz"   # 2026-12-13: 5 Hz throttle (r2_bringup.launch.py), raw topic has one subscriber
       min_height: 0.03           # floor noise below this
       max_height: 0.60
       enabled: True

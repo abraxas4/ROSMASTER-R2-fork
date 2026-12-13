@@ -9,7 +9,8 @@
 # stood 15 s until the recovery cleared the whole costmap.
 #
 #   local : obstacle_layer (lidar, 2D, from the base file) + stvl_layer (camera) + inflation
-#   global: same as r2_nav_overlay_camera.yaml (ObstacleLayer with scan + depth_camera)
+#   global: lidar only (camera removed 2026-12-13, same as r2_nav_overlay_camera.yaml)
+# 2026-12-13: depth_mark / depth_clear read /camera/depth/points_5hz (5 Hz throttle from r2_bringup.launch.py).
 #
 # voxel_decay: a voxel that is not seen again disappears after this many seconds. Inside the
 # camera's current view an empty voxel disappears decay_acceleration times faster.
@@ -39,7 +40,7 @@ local_costmap:
         observation_sources: depth_mark depth_clear
         depth_mark:
           data_type: PointCloud2
-          topic: /camera/depth/points
+          topic: /camera/depth/points_5hz
           marking: true
           clearing: false
           obstacle_range: 2.0
@@ -53,7 +54,7 @@ local_costmap:
           clear_after_reading: true
         depth_clear:
           data_type: PointCloud2
-          topic: /camera/depth/points
+          topic: /camera/depth/points_5hz
           marking: false
           clearing: true
           min_z: 0.6
@@ -63,19 +64,7 @@ local_costmap:
           horizontal_fov_angle: 1.0
           decay_acceleration: 5.0
           model_type: 0            # 0 = depth camera, 1 = 3D lidar
-global_costmap:
-  global_costmap:
-    ros__parameters:
-      obstacle_layer:
-        observation_sources: scan depth_camera
-        depth_camera:
-          topic: /camera/depth/points
-          data_type: "PointCloud2"
-          min_obstacle_height: 0.04
-          max_obstacle_height: 0.8
-          obstacle_min_range: 0.6
-          obstacle_max_range: 2.0
-          raytrace_min_range: 0.6
-          raytrace_max_range: 2.5
-          clearing: True
-          marking: True
+# global_costmap: no camera any more (removed 2026-12-13, Claude request / user approved).
+# The global map uses the lidar only (base file). Reason: the lidar already clears camera marks in
+# the global map (about 12 cells or fewer stayed at the morning cart spot), so almost nothing is lost,
+# and one fewer subscriber of the point cloud cuts load (a024: camera off -> total CPU 86.9 -> 52.4 %).
