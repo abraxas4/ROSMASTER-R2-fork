@@ -4,6 +4,7 @@
 #     Paths stay ~0.35 m from walls; chosen from the 2026-12-04 planner sweep.
 #   - local_costmap footprint_padding: added 0.01 (costmap default is 0.01; made explicit)
 #   - global_costmap footprint_padding: 0.03 -> 0.01
+#   - 2026-12-14: global static_layer footprint_clearing_enabled: true (see comment there)
 #   - 2026-12-13: progress_checker movement_time_allowance: 12.0 -> 5.0 (see comment there)
 #   - 2026-12-10: global_costmap track_unknown_space: true (was unset = false, so unmapped
 #     cells loaded as free) and GridBased allow_unknown: true -> false. On 12-10 08:11:23 the
@@ -255,6 +256,12 @@ global_costmap:
         enabled: true
         subscribe_to_updates: true
         transform_tolerance: 0.1
+        # 2026-12-14: clear saved-map cells under the robot footprint. Where the robot body stands,
+        # nothing can be. 07:31:27 run: the body stood on a stale 10 cm mark of the saved map
+        # (map -3.58, 7.44, never hit by lidar), the planner said "Starting point in lethal space"
+        # and the goal failed. Memory only; the map file is not changed. Humble has no
+        # restore_cleared_footprint option, so cleared cells stay cleared until the next restart.
+        footprint_clearing_enabled: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         enabled: true
