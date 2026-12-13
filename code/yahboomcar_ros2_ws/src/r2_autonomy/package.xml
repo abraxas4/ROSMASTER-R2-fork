@@ -32,7 +32,7 @@
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>tf2_geometry_msgs</depend>
-  <depend>yahboom_r2_bringup</depend>
+  <depend>r2_bringup</depend>
   <depend>yahboomcar_description</depend>
 
   <exec_depend>r2_autonomy_msgs</exec_depend>

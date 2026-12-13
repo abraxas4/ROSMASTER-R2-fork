@@ -1,6 +1,6 @@
 """Step 1: robot_state_publisher + ros2_control_node + controller spawners for ROSMASTER R2.
 
-ros2 launch yahboom_r2_bringup r2_control.launch.py use_mock_hardware:=true
+ros2 launch r2_bringup r2_control.launch.py use_mock_hardware:=true
 """
 import os
 import tempfile
@@ -21,7 +21,7 @@ def _as_bool(context, name):
 def launch_setup(context, *args, **kwargs):
     distro = os.environ.get('ROS_DISTRO', 'jazzy')
     is_humble = distro in ('humble', 'iron')
-    pkg = get_package_share_directory('yahboom_r2_bringup')
+    pkg = get_package_share_directory('r2_bringup')
     controllers_yaml = os.path.join(
         pkg, 'config', 'controllers_humble.yaml' if is_humble else 'controllers_jazzy.yaml')
 
@@ -88,7 +88,7 @@ def launch_setup(context, *args, **kwargs):
     if not is_humble:
         # Jazzy: controller wants TwistStamped on ~/reference
         actions.append(Node(
-            package='yahboom_r2_bringup', executable='cmd_vel_stamper.py', output='screen',
+            package='r2_bringup', executable='twist_to_twist_stamped.py', output='screen',
             remappings=[('cmd_vel_in', '/cmd_vel'),
                         ('cmd_vel_out', '/ackermann_steering_controller/reference')]))
     return actions

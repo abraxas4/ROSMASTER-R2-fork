@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(yahboom_r2_bringup CXX)
+project(r2_bringup CXX)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -16,6 +16,6 @@ ament_target_dependencies(slip_stop_node rclcpp geometry_msgs nav_msgs std_msgs 
 install(TARGETS slip_stop_node DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/cmd_vel_stamper.py scripts/lidar_avoid.py scripts/door_patrol.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/twist_to_twist_stamped.py scripts/lidar_avoid.py scripts/door_patrol.py DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

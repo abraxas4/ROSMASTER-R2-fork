@@ -7,8 +7,8 @@ Each sensor can be switched on/off. TF owner of odom -> base_footprint is exactl
 map -> odom is published only by Cartographer (use_slam:=true).
 
 Example:
-  ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_lidar:=true use_slam:=true
-  ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_mock_hardware:=true use_lidar:=false
+  ros2 launch r2_bringup r2_bringup.launch.py use_lidar:=true use_slam:=true
+  ros2 launch r2_bringup r2_bringup.launch.py use_mock_hardware:=true use_lidar:=false
 """
 import os
 
@@ -29,7 +29,7 @@ def _s(context, name):
 
 
 def launch_setup(context, *args, **kwargs):
-    pkg = get_package_share_directory('yahboom_r2_bringup')
+    pkg = get_package_share_directory('r2_bringup')
     cfg = os.path.join(pkg, 'config')
 
     use_imu = _b(context, 'use_imu')

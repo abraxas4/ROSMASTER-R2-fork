@@ -64,7 +64,7 @@ fi
 #   EKF_PARAMS=/path.yaml any other file
 EKF_PARAMS="${EKF_PARAMS:-$SCRIPT_DIR/params/r2_ekf_python.yaml}"
 if [[ "${DRIVER}" != "python" ]]; then
-  EKF_DESC="n/a (DRIVER=${DRIVER}: yahboom_r2_bringup config/ekf.yaml)"
+  EKF_DESC="n/a (DRIVER=${DRIVER}: r2_bringup config/ekf.yaml)"
 elif [[ "${EKF_PARAMS}" == "installed" ]]; then
   EKF_DESC="installed Yahboom ekf_x1_x3.yaml (EKF_PARAMS=installed)"
 else

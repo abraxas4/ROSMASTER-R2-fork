@@ -130,7 +130,7 @@ SLAM을 사용하여 환경 맵을 생성합니다.
 
 ```bash
 # 먼저 로봇 기본 시스템 실행 (별도 터미널)
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
 
 # r2_autonomy 맵 모드 실행
 ros2 launch r2_autonomy map_mode.launch.py
@@ -170,7 +170,7 @@ ros2 launch r2_autonomy explore_mode.launch.py start_nav_stack:=false
 
 ```bash
 # 로봇 기본 시스템 실행
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
 
 # 순찰 모드 실행 (맵 파일 지정)
 ros2 launch r2_autonomy patrol_mode.launch.py map:=/path/to/your/map.yaml
@@ -184,7 +184,7 @@ RViz에서 "Nav2 Goal" 버튼으로 목표 지점을 지정하거나, waypoint �
 
 ```bash
 # 로봇 기본 시스템 실행
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_slam:=false use_ekf:=true
 
 # 재위치 추정 모드 실행
 ros2 launch r2_autonomy localize_mode.launch.py map:=/path/to/your/map.yaml
@@ -393,7 +393,7 @@ colcon test-result --verbose
 
 ### 빌드 실패
 
-- `yahboom_r2_bringup`과 `yahboomcar_description`이 먼저 빌드되었는지 확인.
+- `r2_bringup`과 `yahboomcar_description`이 먼저 빌드되었는지 확인.
 - 의존성 패키지가 모두 설치되었는지 `install_dependencies.sh` 재실행.
 
 ### 내비게이션 실행 안됨

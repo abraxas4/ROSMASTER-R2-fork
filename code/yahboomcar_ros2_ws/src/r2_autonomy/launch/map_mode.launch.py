@@ -18,7 +18,7 @@ def generate_launch_description():
     r2_autonomy_dir = get_package_share_directory('r2_autonomy')
     nav2_bringup_dir = get_package_share_directory('nav2_bringup')
     slam_toolbox_dir = get_package_share_directory('slam_toolbox')
-    yahboom_r2_bringup_dir = get_package_share_directory('yahboom_r2_bringup')
+    r2_bringup_dir = get_package_share_directory('r2_bringup')
     
     use_sim_time = LaunchConfiguration('use_sim_time')
     params_file = LaunchConfiguration('params_file')

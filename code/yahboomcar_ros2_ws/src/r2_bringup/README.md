@@ -1,4 +1,4 @@
-# yahboom_r2_bringup: ROSMASTER R2를 공통 플랫폼 구조로 구동
+# r2_bringup: ROSMASTER R2를 공통 플랫폼 구조로 구동
 
 R2를 로봇팔·6족과 같은 구조(ros2_control + 표준 컨트롤러 + 센서 퓨전)로 돌리는 1단계 패키지입니다. STM32 펌웨어는 그대로 두고, Jetson 쪽 소프트웨어만 바꿉니다.
 
@@ -6,7 +6,7 @@ R2를 로봇팔·6족과 같은 구조(ros2_control + 표준 컨트롤러 + 센�
 
 ```mermaid
 flowchart LR
-  JOY["/cmd_vel<br/>(조이스틱, Nav2)"] --> STAMP["cmd_vel_stamper<br/>(Jazzy 전용)"]
+  JOY["/cmd_vel<br/>(조이스틱, Nav2)"] --> STAMP["twist_to_twist_stamped<br/>(Jazzy 전용)"]
   STAMP --> ACK["ackermann_steering_controller"]
   JOY -. "Humble: ~/reference_unstamped" .-> ACK
   subgraph CM["ros2_control_node (controller_manager, 100 Hz)"]
@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 - **공통 계층(바꾸지 않음):** controller_manager, ackermann_steering_controller, joint_state_broadcaster, imu_sensor_broadcaster, robot_localization, Cartographer
-- **R2 전용 3가지:** URDF(`yahboomcar_R2.ros2_control.xacro`), yaml(`config/`), 하드웨어 플러그인(`yahboom_r2_hardware`)
+- **R2 전용 3가지:** URDF(`r2.ros2_control.xacro`), yaml(`config/`), 하드웨어 플러그인(`yahboom_r2_hardware`)
 
 ## 2. 센서 퓨전과 TF
 
@@ -74,7 +74,7 @@ flowchart TD
 
 | 위치 | 내용 |
 |---|---|
-| `yahboomcar_description/urdf/yahboomcar_R2.ros2_control.xacro` | `<ros2_control>` 블록 (조인트 6개 + IMU 센서) |
+| `yahboomcar_description/urdf/r2.ros2_control.xacro` | `<ros2_control>` 블록 (조인트 6개 + IMU 센서) |
 | `yahboomcar_description/urdf/yahboomcar_R2.urdf.xacro` | 끝에 include 추가. 인자 `use_ros2_control`(기본 false), `use_mock_hardware`, `serial_device` |
 | `yahboom_r2_hardware/` | C++ SystemInterface 플러그인, 프로토콜, gtest |
 | `config/controllers_jazzy.yaml`, `controllers_humble.yaml` | 컨트롤러 설정. 배포판마다 파라미터 이름이 달라 두 개로 나눴습니다 |
@@ -84,7 +84,7 @@ flowchart TD
 | `config/r2_cartographer_lidar_only.lua` | `scripts/params/r2_cartographer.lua` 사본 (EKF 없이 사용) |
 | `launch/r2_control.launch.py` | 1단계: robot_state_publisher + ros2_control_node + spawner |
 | `launch/r2_bringup.launch.py` | 전체: 1단계 + EKF + LiDAR + 카메라 + Cartographer, 센서별 on/off |
-| `scripts/cmd_vel_stamper.py` | Twist → TwistStamped (Jazzy 컨트롤러 입력용) |
+| `scripts/twist_to_twist_stamped.py` | Twist → TwistStamped (Jazzy 컨트롤러 입력용) |
 
 ## 4. 조인트와 기하 값
 
@@ -138,7 +138,7 @@ ros2 pkg list | grep -E "ackermann_steering_controller|imu_sensor_broadcaster"  
 
 # 2) 빌드
 cd ~/yahboomcar_ros2_ws/yahboomcar_ws      # NATIVE_WS_HOST
-colcon build --symlink-install --packages-select yahboomcar_description yahboom_r2_hardware yahboom_r2_bringup
+colcon build --symlink-install --packages-select yahboomcar_description yahboom_r2_hardware r2_bringup
 source install/setup.bash
 
 # 3) 기존 스택 정지 (/dev/myserial을 잡고 있으면 열리지 않습니다)
@@ -149,7 +149,7 @@ bash ~/ROSMASTER-R2-fork/scripts/disable_yahboom_autostart.sh
 ### 6.1 mock 시험 (모터 없이)
 
 ```bash
-ros2 launch yahboom_r2_bringup r2_control.launch.py use_mock_hardware:=true
+ros2 launch r2_bringup r2_control.launch.py use_mock_hardware:=true
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}, angular: {z: 0.5}}"
 ros2 topic echo /odom            # vx 0.3, wz 0.5 확인
 ros2 control list_hardware_interfaces
@@ -158,7 +158,7 @@ ros2 control list_hardware_interfaces
 ### 6.2 실차 시험 (바퀴를 띄운 상태로 먼저)
 
 ```bash
-ros2 launch yahboom_r2_bringup r2_control.launch.py            # 하드웨어만
+ros2 launch r2_bringup r2_control.launch.py            # 하드웨어만
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"
 ros2 topic echo /joint_states
 ros2 topic echo /imu/data_raw
@@ -170,11 +170,11 @@ ros2 topic echo /imu/data_raw
 
 ```bash
 # EKF + LiDAR + Cartographer (기본 센서 구성)
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_slam:=true use_joy:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_slam:=true use_joy:=true
 # 카메라 VO와 깊이 스캔까지
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_slam:=true use_camera:=true use_visual_odom:=true use_depth_scan:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_slam:=true use_camera:=true use_visual_odom:=true use_depth_scan:=true
 # EKF 없이 기존 방식 (Cartographer lidar-only)
-ros2 launch yahboom_r2_bringup r2_bringup.launch.py use_ekf:=false use_slam:=true
+ros2 launch r2_bringup r2_bringup.launch.py use_ekf:=false use_slam:=true
 ```
 
 | 인자 | 기본값 | 내용 |

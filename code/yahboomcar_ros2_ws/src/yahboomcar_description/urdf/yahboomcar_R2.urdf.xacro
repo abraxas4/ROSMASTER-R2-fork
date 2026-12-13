@@ -490,7 +490,7 @@
     <child link="imu_link"/>
     <!-- IMU mounting depends on who publishes /imu/data_raw (2026-12-09):
          - use_ros2_control:=true  -> yahboom_r2_hardware already maps the MCU IMU axes to the base
-           convention (imu_gyro_z_sign -1 in yahboomcar_R2.ros2_control.xacro), so imu_link is not
+           convention (imu_gyro_z_sign -1 in r2.ros2_control.xacro), so imu_link is not
            rotated again: rpy="0 3.1415 1.5707" made that EKF invert the gyro yaw rate
            (bag 2026-11-24 08:35: cmd right / gyro -2.8 deg / lidar ICP -2.5 deg / EKF +2.9 deg).
          - default (Ackman_driver_R2.py, raw MCU axes) -> the original Yahboom value, unchanged,
@@ -556,7 +556,7 @@
   </transmission-->
   <!-- ros2_control block (args declared at the top) -->
   <xacro:if value="$(arg use_ros2_control)">
-    <xacro:include filename="$(find yahboomcar_description)/urdf/yahboomcar_R2.ros2_control.xacro"/>
-    <xacro:yahboomcar_r2_ros2_control name="YahboomR2System" use_mock_hardware="$(arg use_mock_hardware)" device="$(arg serial_device)"/>
+    <xacro:include filename="$(find yahboomcar_description)/urdf/r2.ros2_control.xacro"/>
+    <xacro:r2_ros2_control name="R2System" use_mock_hardware="$(arg use_mock_hardware)" device="$(arg serial_device)"/>
   </xacro:if>
 </robot>

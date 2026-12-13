@@ -8,9 +8,9 @@ from geometry_msgs.msg import Twist, TwistStamped
 from rclpy.node import Node
 
 
-class CmdVelStamper(Node):
+class TwistToTwistStamped(Node):
     def __init__(self):
-        super().__init__('cmd_vel_stamper')
+        super().__init__('twist_to_twist_stamped')
         self.declare_parameter('frame_id', 'base_footprint')
         self.frame_id = self.get_parameter('frame_id').value
         self.pub = self.create_publisher(TwistStamped, 'cmd_vel_out', 10)
@@ -26,7 +26,7 @@ class CmdVelStamper(Node):
 
 def main():
     rclpy.init()
-    node = CmdVelStamper()
+    node = TwistToTwistStamped()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>yahboom_r2_bringup</name>
+  <name>r2_bringup</name>
   <version>0.1.0</version>
   <description>ROSMASTER R2 on the common platform: ros2_control controllers, EKF sensor fusion, Cartographer, launch files</description>
   <maintainer email="moonjune.kim@gmail.com">abraxas4</maintainer>

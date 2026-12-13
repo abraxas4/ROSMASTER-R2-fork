@@ -67,10 +67,10 @@ sudo apt install ros-humble-<package-name>
 
 ### Build Errors
 
-Make sure yahboom_r2_bringup and yahboomcar_description are built first:
+Make sure r2_bringup and yahboomcar_description are built first:
 
 ```bash
-colcon build --packages-select yahboomcar_description yahboom_r2_bringup
+colcon build --packages-select yahboomcar_description r2_bringup
 ```
 
 ## Next Steps

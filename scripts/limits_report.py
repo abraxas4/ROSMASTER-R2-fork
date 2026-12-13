@@ -93,10 +93,10 @@ def main():
         py_param(joy, 'xspeed_limit'), py_param(joy, 'yspeed_limit')), 'yahboom_joy_R2.py')
     add('joystick r2_steer_max_rad (standard Twist)', py_param(joy, 'r2_steer_max_rad'), 'yahboom_joy_R2.py')
     if a.driver == 'ros2_control':
-        xa = os.path.join(SRC, 'yahboomcar_description', 'urdf', 'yahboomcar_R2.ros2_control.xacro')
+        xa = os.path.join(SRC, 'yahboomcar_description', 'urdf', 'r2.ros2_control.xacro')
         for k in ('max_linear', 'max_angular', 'max_steer', 'command_period_ms', 'rx_timeout_ms'):
-            add('hardware %s' % k, xacro_param(xa, k), 'yahboomcar_R2.ros2_control.xacro')
-        ctl = load(os.path.join(SRC, 'yahboom_r2_bringup', 'config', 'controllers_humble.yaml'))
+            add('hardware %s' % k, xacro_param(xa, k), 'r2.ros2_control.xacro')
+        ctl = load(os.path.join(SRC, 'r2_bringup', 'config', 'controllers_humble.yaml'))
         add('ackermann reference_timeout', get(ctl, 'ackermann_steering_controller', 'ros__parameters', 'reference_timeout'), 'controllers_humble.yaml')
     else:
         drv = os.path.join(SRC, 'yahboomcar_bringup', 'yahboomcar_bringup', 'Ackman_driver_R2.py')

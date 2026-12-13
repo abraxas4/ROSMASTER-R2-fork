@@ -1,6 +1,6 @@
 """Orbbec Astra Plus depth camera for the Python-driver stack (USE_CAMERA=1, DRIVER=python).
 
-Same settings as the use_camera block in yahboom_r2_bringup/launch/r2_bringup.launch.py
+Same settings as the use_camera block in r2_bringup/launch/r2_bringup.launch.py
 (the ros2_control stack uses that block instead):
   - publish_tf:=false and static camera frames (the driver's dynamic /tf gave
     camera_color_frame two parents and the costmap dropped messages, 2026-11-24)
