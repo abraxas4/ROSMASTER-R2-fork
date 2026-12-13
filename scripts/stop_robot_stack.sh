@@ -72,6 +72,11 @@ pkill -f 'controller_manager/spawner' 2>/dev/null || true
 pkill -f 'controller_manager/ros2_control_node' 2>/dev/null || true
 pkill -f 'r2_camera.launch.py' 2>/dev/null || true
 pkill -f 'nav2_bringup_r2.launch.py' 2>/dev/null || true
+# 2026-12-13: point-cloud throttle (r2_bringup.launch.py / r2_camera.launch.py, use_camera). Test 15:18: after
+# SIGTERM to its 'ros2 launch' parent the throttle child kept running (orphan), so stop it here
+# (SIGINT = clean shutdown). Matches the bringup throttle '... messages /camera/depth/points 5.0 /camera/depth/points_5hz'
+# and the recording throttle (output points_rec); both must be gone after a stack stop.
+pkill -INT -f '^/opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points' 2>/dev/null || true
 pkill -f '/log_ackermann_calib.py' 2>/dev/null || true
 # Stop mapping bag first so metadata.yaml is written (record_mapping_bag.sh: kill -TERM <pid>).
 RECORD_STATE="${BAG_ROOT:-/data/bags}/.recording"
