@@ -120,9 +120,44 @@ for info in /camera/color/camera_info /camera/depth/camera_info; do
   fi
 done
 # 2026-12-11: /camera/depth/points recorded as is (no topic_tools throttle; full rate, about 10 Hz).
-CAMERA_TOPICS+=(/camera/depth/points)
+# 2026-12-13 (RECORD_CLOUD_HZ, approved "가"): point cloud recording rate.
+#   N>0 (default 2): topic_tools throttle republishes /camera/depth/points at N Hz on
+#                    /camera/depth/points_rec, and only points_rec is recorded.
+#   0             : point cloud not recorded.
+#   full          : original /camera/depth/points recorded as before (no throttle).
+RECORD_CLOUD_HZ="${RECORD_CLOUD_HZ:-2}"
+CLOUD_MODE=""
+if [[ "${RECORD_CLOUD_HZ}" == "full" ]]; then
+  CLOUD_MODE="full"
+elif [[ "${RECORD_CLOUD_HZ}" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]]; then
+  if awk -v n="${RECORD_CLOUD_HZ}" 'BEGIN { exit (n > 0) ? 0 : 1 }'; then
+    CLOUD_MODE="throttle"
+  else
+    CLOUD_MODE="none"
+  fi
+else
+  echo "오류: RECORD_CLOUD_HZ='${RECORD_CLOUD_HZ}' 는 숫자(>0), 0, full 중 하나여야 합니다." >&2
+  exit 1
+fi
+echo "RECORD_CLOUD_HZ=${RECORD_CLOUD_HZ} (mode=${CLOUD_MODE})"
+THROTTLE_PID=""
+if [[ "${CLOUD_MODE}" == "full" ]]; then
+  CAMERA_TOPICS+=(/camera/depth/points)
+elif [[ "${CLOUD_MODE}" == "throttle" ]]; then
+  if ! ros2 pkg prefix topic_tools >/dev/null 2>&1; then
+    echo "오류: topic_tools 가 없습니다 (ros-humble-topic-tools). RECORD_CLOUD_HZ=full 로 원본을 기록하거나 설치하세요." >&2
+    exit 1
+  fi
+  CAMERA_TOPICS+=(/camera/depth/points_rec)
+else
+  echo "깊이 포인트클라우드: 기록하지 않음 (RECORD_CLOUD_HZ=0)"
+fi
 if topic_exists /camera/depth/points; then
-  echo "깊이 포인트클라우드(/camera/depth/points): 원본 그대로 기록 (topic_tools 없이, 약 10 Hz)"
+  if [[ "${CLOUD_MODE}" == "full" ]]; then
+    echo "깊이 포인트클라우드(/camera/depth/points): 원본 그대로 기록 (RECORD_CLOUD_HZ=full)"
+  elif [[ "${CLOUD_MODE}" == "throttle" ]]; then
+    echo "깊이 포인트클라우드: /camera/depth/points 를 ${RECORD_CLOUD_HZ} Hz 로 솎아 /camera/depth/points_rec 로 기록"
+  fi
 else
   echo "경고: /camera/depth/points 토픽이 지금 없습니다. 생기면 이어서 기록합니다."
   CAM_WARN=1
@@ -200,9 +235,35 @@ echo "토픽:"
 printf '  %s\n' "${TOPICS[@]}"
 echo "Ctrl-C 로 중지합니다."
 
+stop_throttle() {
+  if [[ -n "${THROTTLE_PID:-}" ]]; then
+    if kill -0 "${THROTTLE_PID}" 2>/dev/null; then
+      kill -INT "${THROTTLE_PID}" 2>/dev/null || true
+      for _i in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "${THROTTLE_PID}" 2>/dev/null || break
+        sleep 0.2
+      done
+      if kill -0 "${THROTTLE_PID}" 2>/dev/null; then
+        kill -TERM "${THROTTLE_PID}" 2>/dev/null || true
+      fi
+    fi
+    wait "${THROTTLE_PID}" 2>/dev/null || true
+    # also catch any throttle left over from this recording (e.g. re-parented child)
+    pkill -INT -f '^/opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points ' 2>/dev/null || true
+    sleep 0.5
+    if kill -0 "${THROTTLE_PID}" 2>/dev/null; then
+      echo "경고: throttle(pid ${THROTTLE_PID}) 가 종료되지 않았습니다." >&2
+    else
+      echo "throttle 종료: pid ${THROTTLE_PID}"
+    fi
+    THROTTLE_PID=""
+  fi
+}
+
 cleanup() {
   local ec=$?
   rm -f "${RECORD_STATE}"
+  stop_throttle
   if [[ -n "${BAG_PID:-}" ]] && kill -0 "${BAG_PID}" 2>/dev/null; then
     kill -INT "${BAG_PID}" 2>/dev/null || true
     wait "${BAG_PID}" 2>/dev/null || true
@@ -244,8 +305,26 @@ BAG_PID=$!
   echo "started=$(date -Iseconds)"
 } > "${RECORD_STATE}"
 
+if [[ "${CLOUD_MODE}" == "throttle" ]]; then
+  # Humble topic_tools throttle takes positional args: <throttle_type> <input_topic> <rate> <output_topic>
+  # (verified 2026-12-13: 'messages /camera/depth/points 2 /camera/depth/points_rec' -> points_rec about 2 Hz).
+  # Run the throttle binary directly (not via 'ros2 run'): 'ros2 run' is a wrapper whose child
+  # /opt/ros/humble/lib/topic_tools/throttle survived when the wrapper got SIGINT (orphan seen 2026-12-13 10:38).
+  /opt/ros/humble/lib/topic_tools/throttle messages /camera/depth/points "${RECORD_CLOUD_HZ}" /camera/depth/points_rec \
+    > "${BAG_DIR}_throttle.log" 2>&1 &
+  THROTTLE_PID=$!
+  sleep 1
+  if ! kill -0 "${THROTTLE_PID}" 2>/dev/null; then
+    echo "오류: topic_tools throttle 가 시작되지 않았습니다. ${BAG_DIR}_throttle.log 를 보세요." >&2
+    tail -10 "${BAG_DIR}_throttle.log" >&2 || true
+    exit 1
+  fi
+  echo "throttle 시작: pid ${THROTTLE_PID} (로그 ${BAG_DIR}_throttle.log)"
+fi
+
 wait "${BAG_PID}"
 BAG_PID=""
+stop_throttle
 rm -f "${RECORD_STATE}"
 trap - INT TERM EXIT
 echo "녹화 종료: ${BAG_DIR}"
