@@ -1,10 +1,13 @@
 # R2 twist_mux: one publisher on /cmd_vel. Used only with STD_CMD=1.
-#   joystick   : /cmd_vel_joy      (yahboom_joy_R2, only while Joy mode is ON)  priority 100
+#   joystick   : /cmd_vel_joy      (yahboom_joy_R2, only while deadman L1 = buttons[6] is HELD)  priority 100
 #   recovery   : /cmd_vel_recovery (Nav2 behavior_server BackUp, own costmap check)  priority 20
 #   navigation : /cmd_vel_nav_safe (Nav2 -> velocity_smoother -> collision_monitor) priority 10
 #   lock halt  : /r2_halt (std_msgs/Bool) from slip_stop.py. True blocks every input below 255.
 # twist_mux output is remapped to /cmd_vel in r2_cmd_chain.launch.py.
-# The joystick only publishes while Joy mode is ON, so Nav2 drives again 0.5 s after Joy OFF.
+# 2026-12-13: deadman-hold. The joystick publishes only while L1 (buttons[6]) is held:
+#   L1 held + stick neutral -> 0 on /cmd_vel_joy (holds the robot stopped against Nav2);
+#   L1 held + stick moved -> manual drive; L1 released (or controller off) -> silent,
+#   so Nav2 drives again 0.5 s after the last /cmd_vel_joy.
 twist_mux:
   ros__parameters:
     use_sim_time: False

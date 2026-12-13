@@ -21,6 +21,16 @@ class JoyTeleop(Node):
 	def __init__(self,name):
 		super().__init__(name)
 		self.Joy_active = False
+		# 2026-12-13: deadman-hold (teleop_twist_joy style) replaces the Joy_active toggle latch.
+		# buttons[9] (R2) used to toggle Joy_active ON, and joy_node repeats the last /joy at 30 Hz
+		# even with the controller off, so /cmd_vel_joy kept sending 0 at ~22 Hz and twist_mux
+		# (joystick priority 100) blocked navigation. Now /cmd_vel_joy is published only while the
+		# deadman button is HELD; released (or controller off, buttons read 0) -> silent.
+		self.declare_parameter('r2_deadman_button', 6)   # buttons[6] = BTN_TL = L1 (js0 btnmap)
+		self.deadman_button = self.get_parameter('r2_deadman_button').get_parameter_value().integer_value
+		self.deadman_held = False
+		self.last_pub = None   # last Twist published on the cmd topic (None = never)
+		self.get_logger().info('deadman-hold mode: /cmd_vel_joy published only while buttons[%d] (L1) is held' % self.deadman_button)
 		self.Buzzer_active = False
 		self.RGBLight_index = 0
 		self.cancel_time = time.time()
@@ -75,7 +85,11 @@ class JoyTeleop(Node):
 		
 	def user_jetson(self, joy_data):
 		#cancel nav
-		if joy_data.buttons[9] == 1: self.cancel_nav()
+		# 2026-12-13: buttons[9] (R2) no longer toggles Joy mode; deadman-hold on buttons[6] (L1).
+		b9 = joy_data.buttons[9] == 1
+		if b9 and not getattr(self, '_b9_prev', False):
+			self.get_logger().info('buttons[9] (R2) pressed: ignored, Joy toggle removed; hold buttons[%d] (L1) for manual/stop' % self.deadman_button)
+		self._b9_prev = b9
 		#RGBLight
 		if joy_data.buttons[7] == 1:
 			RGBLight_ctrl = Int32()
@@ -123,8 +137,7 @@ class JoyTeleop(Node):
 			twist.angular.z = xlinear_speed * math.tan(steer) / self.wheelbase
 		else:
 			twist.linear.y = ylinear_speed
-		if self.Joy_active:
-			self.pub_cmdVel.publish(twist)
+		self.deadman_publish(joy_data, twist)
         
         
 	def user_pc(self, joy_data):
@@ -166,6 +179,41 @@ class JoyTeleop(Node):
 		twist.angular.z = angular_speed
 		for i in range(3): self.pub_cmdVel.publish(twist)
         
+	def deadman_publish(self, joy_data, twist):
+		idx = self.deadman_button
+		if idx < 0 or idx >= len(joy_data.buttons):
+			if not getattr(self, '_dm_idx_warned', False):
+				self.get_logger().warn('deadman buttons[%d] missing: /joy has %d buttons -> treated as released, nothing published' % (idx, len(joy_data.buttons)))
+				self._dm_idx_warned = True
+			held = False
+		else:
+			held = joy_data.buttons[idx] == 1
+		axes = tuple(round(a, 3) for a in joy_data.axes[:2])
+		if held:
+			if not self.deadman_held:
+				self.deadman_held = True
+				self.Joy_active = True
+				st = Bool(); st.data = True
+				self.pub_JoyState.publish(st)
+				self.get_logger().info('DEADMAN buttons[%d] (L1) PRESSED: publishing /cmd_vel_joy (axes[0,1]=%s vx %.3f wz %.3f) JoyState True' % (idx, axes, twist.linear.x, twist.angular.z))
+			self.pub_cmdVel.publish(twist)
+			self.last_pub = twist
+			return
+		if self.deadman_held:
+			self.deadman_held = False
+			self.Joy_active = False
+			st = Bool(); st.data = False
+			self.pub_JoyState.publish(st)
+			lp = self.last_pub
+			moving = lp is not None and (lp.linear.x != 0.0 or lp.linear.y != 0.0 or lp.angular.z != 0.0)
+			if moving:
+				self.pub_cmdVel.publish(Twist())
+				self.last_pub = Twist()
+			self.get_logger().info('DEADMAN buttons[%d] (L1) RELEASED: last cmd vx %.3f wz %.3f -> %s; now silent (0 Hz), twist_mux releases joystick after 0.5 s. JoyState False' % (
+				idx, lp.linear.x if lp is not None else 0.0, lp.angular.z if lp is not None else 0.0,
+				'sent one stop zero' if moving else 'no stop zero needed (already zero)'))
+		# released: publish nothing
+
 	def filter_data(self, value):
 		# R2 USB gamepad often rests at ~0.35-0.45 on axes[1]; 0.2 deadzone caused creep.
 		if abs(value) < 0.45: value = 0
