@@ -26,3 +26,14 @@ def test_map_label():
     m['ACTIVE_MAP_NAME'] = '사무실'
     assert stack.map_label(m) == '사무실 (20261130_091200_clean1214)'
     assert stack.map_label({}) == '(없음)'
+
+
+def test_pick_point_avoids_own_window():
+    from r2_operator_gui import rviz_view
+    rviz = (600, 30, 1000, 600)          # RViz on the right
+    own = (0, 30, 560, 620)              # app on the left, not overlapping
+    x, y = rviz_view.pick_point(rviz, own)
+    assert 600 < x < 1600 and y == 330
+    own = (900, 0, 600, 800)             # app covering most of RViz
+    x, y = rviz_view.pick_point(rviz, own)
+    assert not (900 <= x <= 1500)

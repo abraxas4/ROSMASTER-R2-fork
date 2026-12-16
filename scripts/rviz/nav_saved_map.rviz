@@ -452,26 +452,23 @@ Visualization Manager:
   Value: true
   Views:
     Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 10
+      # 2026-12-17: top-down map view (was Orbit, a tilted 3D view). Whole saved map in view.
+      # Zoom/move: mouse wheel / middle-drag, or the map buttons of the "R2 운용" app.
+      Angle: 0
+      Class: rviz_default_plugins/TopDownOrtho
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
-      Focal Point:
-        X: 0
-        Y: 0
-        Z: 0
-      Focal Shape Fixed Size: false
-      Focal Shape Size: 0.05
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.7853981633974483
+      Scale: 28
       Target Frame: <Fixed Frame>
-      Value: Orbit (rviz)
-      Yaw: 0.7853981633974483
+      Value: TopDownOrtho (rviz_default_plugins)
+      X: -3.3
+      Y: 3.3
     Saved: ~
 Window Geometry:
   Displays:
