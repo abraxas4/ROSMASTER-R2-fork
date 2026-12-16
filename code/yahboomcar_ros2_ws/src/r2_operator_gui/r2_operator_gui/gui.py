@@ -19,13 +19,14 @@ import time
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from . import stack
+from . import rviz_view, stack
 
 try:   # ROS is only used to show the speed and to refuse mapping start while moving
     import rclpy
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from nav_msgs.msg import Odometry
+    from tf2_msgs.msg import TFMessage
 except ImportError:   # pragma: no cover
     rclpy = None
 
@@ -44,11 +45,44 @@ GUIDE = {
 
 
 class OdomNode(Node if rclpy else object):
+    """/odom for the speed; /tf only until AMCL's map->odom is seen.
+
+    AMCL publishes map->odom only after it has an initial pose (2D Pose Estimate), and then with every scan.
+    So "map->odom seen" = pose set, also for a stack this app did not start. /tf runs at ~55 Hz, so the
+    subscription is dropped as soon as the transform is seen and made again only when the mode changes.
+    """
+
     def __init__(self):
         super().__init__('r2_operator_gui')
         self.v = self.w = 0.0
         self.t = 0.0
+        self.pose_set = False
+        self._tf_sub = None
         self.create_subscription(Odometry, '/odom', self._on_odom, qos_profile_sensor_data)
+
+    def watch_pose(self, on: bool):
+        """Qt thread only. rclpy defers destroying a handle that the spinning executor is using."""
+        if on and self._tf_sub is None and not self.pose_set:
+            self._tf_sub = self.create_subscription(TFMessage, '/tf', self._on_tf, 50)
+        elif not on:
+            self.pose_set = False
+            self._drop_tf()
+
+    def tick(self):
+        """Qt thread: drop /tf once the pose is known (not from inside the /tf callback)."""
+        if self.pose_set:
+            self._drop_tf()
+
+    def _drop_tf(self):
+        if self._tf_sub is not None:
+            self.destroy_subscription(self._tf_sub)
+            self._tf_sub = None
+
+    def _on_tf(self, msg):
+        for tr in msg.transforms:
+            if tr.header.frame_id.lstrip('/') == 'map' and tr.child_frame_id.lstrip('/') == 'odom':
+                self.pose_set = True
+                return
 
     def _on_odom(self, msg):
         self.v = msg.twist.twist.linear.x
@@ -69,6 +103,7 @@ class MainWindow(QtWidgets.QWidget):
         super().__init__()
         self.node = node
         self.busy = False
+        self._last_mode = None
         self._map_cache, self._map_t = {}, 0.0
         self.sig = Signals()
         self.sig.done.connect(self._on_done)
@@ -106,6 +141,25 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_done.clicked.connect(self._done)
         self.btn_stop.clicked.connect(self._stop)
 
+        # RViz map view buttons (touch screen has no wheel). ↑ = look further up: the map is dragged down.
+        view = QtWidgets.QHBoxLayout()
+        view.addWidget(QtWidgets.QLabel('지도 보기'))
+        vbtn = 'QPushButton{font-size:20px;min-width:44px;min-height:40px;}'
+        ok = rviz_view.available()
+        for text, fn in (('＋', lambda: self._view(rviz_view.zoom, True)),
+                         ('－', lambda: self._view(rviz_view.zoom, False)),
+                         ('↑', lambda: self._view(rviz_view.pan, 0, rviz_view.PAN_PX)),
+                         ('↓', lambda: self._view(rviz_view.pan, 0, -rviz_view.PAN_PX)),
+                         ('←', lambda: self._view(rviz_view.pan, rviz_view.PAN_PX, 0)),
+                         ('→', lambda: self._view(rviz_view.pan, -rviz_view.PAN_PX, 0))):
+            b = QtWidgets.QPushButton(text)
+            b.setStyleSheet(vbtn)
+            b.clicked.connect(fn)
+            b.setEnabled(ok)
+            b.setToolTip('' if ok else 'xdotool 이 없어 쓸 수 없습니다')
+            view.addWidget(b)
+        view.addStretch(1)
+
         self.txt = QtWidgets.QPlainTextEdit()
         self.txt.setReadOnly(True)
         self.txt.setMaximumBlockCount(400)
@@ -125,6 +179,7 @@ class MainWindow(QtWidgets.QWidget):
         lay.addLayout(info)
         lay.addWidget(self.lbl_guide)
         lay.addLayout(grid)
+        lay.addLayout(view)
         lay.addWidget(QtWidgets.QLabel('기록 (' + str(self.runner.out_path) + ')'))
         lay.addWidget(self.txt, 1)
         self.resize(560, 620)
@@ -143,7 +198,7 @@ class MainWindow(QtWidgets.QWidget):
         if time.monotonic() - self._map_t > 10.0:     # map_registry.py is a subprocess: not every tick
             self._map_cache, self._map_t = stack.active_map(), time.monotonic()
         m = self._map_cache
-        self.lbl_map.setText(m.get('ACTIVE_MAP_NAME') or m.get('ACTIVE_MAP_ID') or '(없음)')
+        self.lbl_map.setText(stack.map_label(m))
         v = stack.battery_v()
         self.lbl_bat.setText('-' if v is None else f'{v:.1f} V')
         if self.node is not None and self.node.fresh():
@@ -152,8 +207,20 @@ class MainWindow(QtWidgets.QWidget):
             self.lbl_speed.setText('- (/odom 없음)')
         names = {stack.MODE_IDLE: '꺼짐', stack.MODE_NAV: '주행', stack.MODE_MAPPING: '맵핑', stack.MODE_BUSY: '처리 중...'}
         self.lbl_mode.setText(names[mode])
+        if self.node is not None:
+            self.node.tick()
+        if self.node is not None and mode != self._last_mode and mode != stack.MODE_BUSY:
+            self.node.watch_pose(False)                   # new stack: pose has to be set again
+            self.node.watch_pose(mode == stack.MODE_NAV)
+            self._last_mode = mode
         if mode == stack.MODE_NAV:
-            self.lbl_guide.setText(GUIDE.get(stack.nav_phase(self.runner.tail()) or 'nav_start'))
+            if self.node is not None and self.node.pose_set:
+                phase = 'ready'
+            elif not stack.pids(stack.NAV2):
+                phase = 'nav_start'                       # Nav2 not up yet
+            else:
+                phase = 'wait_pose'
+            self.lbl_guide.setText(GUIDE[phase])
         elif mode in GUIDE:
             self.lbl_guide.setText(GUIDE[mode])
         idle, nav, mapping = mode == stack.MODE_IDLE, mode == stack.MODE_NAV, mode == stack.MODE_MAPPING
@@ -184,6 +251,15 @@ class MainWindow(QtWidgets.QWidget):
         if not res.ok:
             QtWidgets.QMessageBox.warning(self, 'R2 운용', res.text)
         self._refresh()
+
+    def _view(self, fn, *args):
+        g = self.frameGeometry()
+        try:
+            err = fn((g.x(), g.y(), g.width(), g.height()), *args)
+        except (OSError, ValueError) as e:
+            err = repr(e)
+        if err:
+            self._append('지도 보기: ' + err)
 
     def _ask(self, text: str) -> bool:
         return QtWidgets.QMessageBox.question(self, 'R2 운용', text) == QtWidgets.QMessageBox.Yes

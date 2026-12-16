@@ -33,9 +33,6 @@ MAP_WRAPPERS = ('scripts/start_cartographer_continue.sh', 'scripts/start_cartogr
 CARTOGRAPHER = 'cartographer_ros/cartographer_node'
 NAV2 = 'nav2_bt_navigator/bt_navigator'
 
-# Lines printed by start_saved_map_nav.sh (Korean, as the script prints them)
-NAV_WAIT_POSE = '[대기] RViz에서 2D Pose Estimate'
-NAV_READY = '준비됨. 맵:'
 SAVE_OK = re.compile(r'Saved Nav2 map: (\S+)')
 
 MODE_IDLE, MODE_NAV, MODE_MAPPING, MODE_BUSY = 'idle', 'nav', 'mapping', 'busy'
@@ -81,6 +78,15 @@ def active_map() -> dict[str, str]:
     except (OSError, subprocess.TimeoutExpired):
         return {}
     return parse_registry_env(r.stdout)
+
+
+def map_label(m: dict[str, str]) -> str:
+    """The map Nav2 loads is the yaml, so show its file name (e.g. 20261130_091200_clean1214), plus the name."""
+    stem = Path(m.get('ACTIVE_MAP_YAML', '')).stem or m.get('ACTIVE_MAP_ID', '')
+    name = m.get('ACTIVE_MAP_NAME', '')
+    if not stem:
+        return '(없음)'
+    return f'{name} ({stem})' if name and name != stem else stem
 
 
 def battery_v() -> Optional[float]:
@@ -194,13 +200,3 @@ def finish_mapping(run: Runner) -> Step:
         return Step(False, f'새 지도 {after["ACTIVE_MAP_ID"]} 저장됨. 그러나 맵핑 정지 실패: {st.text}')
     run.start_bg(['bash', str(SCRIPTS / 'start_saved_map_nav.sh'), '--rviz'])
     return Step(True, f'새 지도 {after["ACTIVE_MAP_ID"]} 저장, 그 지도로 주행 시작')
-
-
-def nav_phase(log_tail: str) -> str:
-    """Last navigation phase seen in the run log: '' / 'wait_pose' / 'ready'."""
-    i_ready, i_wait = log_tail.rfind(NAV_READY), log_tail.rfind(NAV_WAIT_POSE)
-    if i_ready >= 0 and i_ready > i_wait:
-        return 'ready'
-    if i_wait >= 0:
-        return 'wait_pose'
-    return ''

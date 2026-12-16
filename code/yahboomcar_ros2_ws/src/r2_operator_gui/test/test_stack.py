@@ -14,15 +14,15 @@ def test_parse_registry_env():
     assert env['ACTIVE_MAP_YAML'] == ''
 
 
-def test_nav_phase():
-    assert stack.nav_phase('') == ''
-    wait = '[2/4] Nav2...\n[대기] RViz에서 2D Pose Estimate로 로봇 위치/방향을 찍으세요\n'
-    assert stack.nav_phase(wait) == 'wait_pose'
-    assert stack.nav_phase(wait + '  준비됨. 맵: /x.yaml\n') == 'ready'
-    # a new run after a ready one is waiting again
-    assert stack.nav_phase(wait + '  준비됨. 맵: /x.yaml\n' + wait) == 'wait_pose'
-
-
 def test_save_ok_regex():
     m = stack.SAVE_OK.search('Converting...\nSaved Nav2 map: /home/jetson/maps/cartographer/a.yaml\n')
     assert m and m.group(1).endswith('a.yaml')
+
+
+def test_map_label():
+    m = {'ACTIVE_MAP_ID': '20261130_091200', 'ACTIVE_MAP_NAME': '',
+         'ACTIVE_MAP_YAML': '/home/jetson/maps/cartographer/20261130_091200_clean1214.yaml'}
+    assert stack.map_label(m) == '20261130_091200_clean1214'
+    m['ACTIVE_MAP_NAME'] = '사무실'
+    assert stack.map_label(m) == '사무실 (20261130_091200_clean1214)'
+    assert stack.map_label({}) == '(없음)'
