@@ -21,7 +21,11 @@ _stop_call_log
 
 echo "Stopping robot ROS stack..."
 
-if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
+# 2026-12-17: R2_SKIP_MAP_SAVE=1 when the caller already saved (r2_operator_gui "맵핑 jog 완료" saves first,
+# checks that a new map was registered, then stops; without this the map would be saved twice).
+if [[ "${R2_SKIP_MAP_SAVE:-0}" == "1" ]]; then
+  echo "R2_SKIP_MAP_SAVE=1: map already saved by the caller, not saving again."
+elif pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
   echo "Cartographer is running — saving map before stop..."
   bash "$SCRIPT_DIR/save_cartographer_map.sh" || echo "WARN: map save failed; continuing stop"
 fi

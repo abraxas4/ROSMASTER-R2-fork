@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=R2 운용
+Comment=Navigation / mapping jog buttons beside RViz (r2_operator_gui)
+Exec=bash /home/jetson/ROSMASTER-R2-fork/scripts/r2_operator.sh
+Icon=applications-engineering
+Terminal=false
+Categories=Development;Robotics;
+StartupNotify=true
