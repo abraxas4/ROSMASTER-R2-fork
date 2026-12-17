@@ -453,9 +453,10 @@ Visualization Manager:
   Views:
     Current:
       # 2026-12-17: top-down map view (was Orbit, a tilted 3D view). Whole saved map in view.
-      # Zoom/move: mouse wheel / middle-drag, or the map buttons of the "R2 운용" app.
+      # TouchTopDown (package r2_rviz_plugins) = TopDownOrtho, but a one-finger drag moves the map
+      # (TopDownOrtho rotates it). Ctrl + drag rotates; wheel / right drag zoom. App buttons also work.
       Angle: 0
-      Class: rviz_default_plugins/TopDownOrtho
+      Class: r2_rviz_plugins/TouchTopDown
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -466,7 +467,7 @@ Visualization Manager:
       Near Clip Distance: 0.009999999776482582
       Scale: 28
       Target Frame: <Fixed Frame>
-      Value: TopDownOrtho (rviz_default_plugins)
+      Value: TouchTopDown (r2_rviz_plugins)
       X: -3.3
       Y: 3.3
     Saved: ~
