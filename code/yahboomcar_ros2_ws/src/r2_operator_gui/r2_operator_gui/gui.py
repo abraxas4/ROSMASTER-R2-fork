@@ -149,7 +149,9 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_done.clicked.connect(self._done)
         self.btn_stop.clicked.connect(self._stop)
 
-        # RViz map view buttons (touch screen has no wheel). ↑ = look further up: the map is dragged down.
+        # RViz map view buttons (touch screen has no wheel). An arrow shows the area in that direction:
+        # up -> the view moves up, so the map content moves down on the screen (and so on).
+        # 2026-12-17 10:30: a one-finger drag in RViz now turns the map, so these arrows move it.
         view = QtWidgets.QHBoxLayout()
         view.addWidget(QtWidgets.QLabel('지도 보기'))
         vbtn = 'QPushButton{font-size:20px;min-width:44px;min-height:40px;}'
@@ -268,6 +270,13 @@ class MainWindow(QtWidgets.QWidget):
             err = repr(e)
         if err:
             self._append('지도 보기: ' + err)
+        # A button press on RViz (the drag of pan) makes the window manager raise RViz over this
+        # window; bring this window back to the front. The wheel (zoom) does not raise it.
+        QtCore.QTimer.singleShot(150, self._front)
+
+    def _front(self):
+        self.raise_()
+        self.activateWindow()
 
     def _layout(self):
         try:

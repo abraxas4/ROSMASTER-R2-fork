@@ -453,8 +453,9 @@ Visualization Manager:
   Views:
     Current:
       # 2026-12-17: top-down map view (was Orbit, a tilted 3D view). Whole saved map in view.
-      # TouchTopDown (package r2_rviz_plugins) = TopDownOrtho, but a one-finger drag moves the map
-      # (TopDownOrtho rotates it). Ctrl + drag rotates; wheel / right drag zoom. App buttons also work.
+      # TouchTopDown (package r2_rviz_plugins) = TopDownOrtho; a one-finger drag turns the map by the
+      # angle the finger sweeps around the view centre, in the finger's direction (2026-12-17 10:30).
+      # Moving the map: arrow buttons of the R2 operator app (middle drag). Wheel / right drag zoom.
       Angle: 0
       Class: r2_rviz_plugins/TouchTopDown
       Enable Stereo Rendering:
