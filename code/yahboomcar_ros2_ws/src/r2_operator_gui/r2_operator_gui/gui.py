@@ -33,6 +33,7 @@ except ImportError:   # pragma: no cover
 STILL_V, STILL_W = 0.02, 0.05      # m/s, rad/s: "standing still" for mapping start
 ODOM_FRESH_S = 1.0
 LOCK_PATH = '/tmp/r2_operator_gui.lock'
+LAYOUT_TRIES = 5      # split-layout retries (every 1.5 s) while a new RViz window is still starting
 
 GUIDE = {
     stack.MODE_IDLE: '스택이 꺼져 있습니다. 주행 시작 또는 맵핑 jog 시작을 누르세요.',
@@ -113,8 +114,15 @@ class MainWindow(QtWidgets.QWidget):
         self._build()
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._refresh)
+        self.timer.timeout.connect(self._layout)
         self.timer.start(1500)
         self._refresh()
+        # Split layout: app left, RViz right with its left dock hidden. Checked every 1.5 s so it is
+        # re-applied when RViz is restarted (new window). LAYOUT_TRIES limits retries while RViz starts.
+        self._layout_rviz = 'unset'
+        self._layout_tries = 0
+        self._layout_pending = False
+        QtCore.QTimer.singleShot(500, self._layout)
 
     # ---- layout
     def _build(self):
@@ -260,6 +268,29 @@ class MainWindow(QtWidgets.QWidget):
             err = repr(e)
         if err:
             self._append('지도 보기: ' + err)
+
+    def _layout(self):
+        try:
+            rv = rviz_view.rviz_window_id()
+            again = self._layout_pending and self._layout_tries < LAYOUT_TRIES
+            if rv == self._layout_rviz and not again and not (rv is not None and rviz_view.needs_place(rv)):
+                return
+            if rv != self._layout_rviz:
+                self._layout_tries = 0
+            self._layout_tries += 1
+            app_w = self.frameGeometry().width()
+            done_rv, err = rviz_view.apply_layout(int(self.winId()), app_w)
+            self._layout_rviz = rv
+            self._layout_pending = bool(err)
+            if err:
+                msg = f'화면 배치: {err} (시도 {self._layout_tries}/{LAYOUT_TRIES})'
+                self._append(msg)
+                print(time.strftime('%H:%M:%S ') + msg, flush=True)
+        except Exception as e:   # noqa: BLE001  layout must never stop the app
+            self._layout_pending = False
+            self._layout_rviz = None
+            self._append(f'화면 배치 실패: {e!r}')
+            print(time.strftime('%H:%M:%S ') + f'layout failed: {e!r}', flush=True)
 
     def _ask(self, text: str) -> bool:
         return QtWidgets.QMessageBox.question(self, 'R2 운용', text) == QtWidgets.QMessageBox.Yes
