@@ -24,6 +24,10 @@ public:
   // left drag: turn the map (follows the finger); wheel or right drag: zoom; middle drag: move
   void handleMouseEvent(rviz_common::ViewportMouseEvent & event) override;
 
+protected:
+  // 2026-12-17 11:20: keep Interact as default/current tool and show toolbar icons only.
+  void onInitialize() override;
+
 private:
   bool turning_ = false;
   int skipped_moves_ = 0;

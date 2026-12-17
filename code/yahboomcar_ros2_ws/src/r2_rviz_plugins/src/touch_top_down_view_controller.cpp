@@ -2,13 +2,22 @@
 #include "r2_rviz_plugins/touch_top_down_view_controller.hpp"
 
 #include <cmath>
+#include <string>
 
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
 #include <QWidget>
 #include <rclcpp/rclcpp.hpp>
 #include <rviz_common/properties/float_property.hpp>
 #include <rviz_common/viewport_mouse_event.hpp>
 #include <rviz_common/render_panel.hpp>
 #include <rviz_common/display_context.hpp>
+#include <rviz_common/tool.hpp>
+#include <rviz_common/tool_manager.hpp>
 
 namespace r2_rviz_plugins
 {
@@ -18,6 +27,107 @@ namespace
 // Below this distance (px) from the view centre the swept angle is too noisy to use.
 constexpr double kMinRadiusPx = 20.0;
 }  // namespace
+
+
+namespace
+{
+const char * kInteractClass = "rviz_default_plugins/Interact";
+
+std::string classOf(rviz_common::Tool * tool)
+{
+  return tool != nullptr ? tool->getClassId().toStdString() : "none";
+}
+
+std::string toolClasses(rviz_common::ToolManager * tm)
+{
+  std::string ids;
+  for (int i = 0; i < tm->numTools(); ++i) {
+    ids += (i ? ", " : "") + tm->getTool(i)->getClassId().toStdString();
+  }
+  return ids;
+}
+}  // namespace
+
+void TouchTopDownViewController::onInitialize()
+{
+  FixedOrientationOrthoViewController::onInitialize();
+  auto logger = rclcpp::get_logger("r2_rviz_plugins");
+
+  // 2026-12-17 11:20 user request: 2D Pose Estimate and 2D Goal Pose are the first tools in the
+  // toolbar (scripts/rviz/nav_saved_map.rviz). RViz makes the first loaded tool the default and
+  // current tool, which would then be 2D Pose Estimate, so a touch on the map could publish
+  // /initialpose. Keep Interact as the default and current tool instead.
+  rviz_common::ToolManager * tm = context_->getToolManager();
+  if (tm != nullptr) {
+    rviz_common::Tool * interact = nullptr;
+    for (int i = 0; i < tm->numTools(); ++i) {
+      if (tm->getTool(i)->getClassId() == kInteractClass) {
+        interact = tm->getTool(i);
+      }
+    }
+    if (interact != nullptr) {
+      rviz_common::Tool * before_default = tm->getDefaultTool();
+      rviz_common::Tool * before_current = tm->getCurrentTool();
+      tm->setDefaultTool(interact);
+      tm->setCurrentTool(interact);
+      RCLCPP_INFO(
+        logger,
+        "TouchTopDown: default tool %s -> %s, current tool %s -> %s (tool order: %s)",
+        classOf(before_default).c_str(), classOf(tm->getDefaultTool()).c_str(),
+        classOf(before_current).c_str(), classOf(tm->getCurrentTool()).c_str(),
+        toolClasses(tm).c_str());
+    } else {
+      RCLCPP_WARN(
+        logger,
+        "TouchTopDown: Interact tool not found, default tool left as %s (tool order: %s)",
+        classOf(tm->getDefaultTool()).c_str(), toolClasses(tm).c_str());
+    }
+  }
+
+  // 2026-12-17 11:20 user request: in the 429 px wide RViz the toolbar shows text beside the icons,
+  // so only the first tools fit and the rest go into the ">>" overflow menu, which opens behind the
+  // map. Show icons only, so every tool (Pose, Goal first) is visible without ">>".
+  QTimer::singleShot(0, qApp, [logger]() {
+      QToolBar * tools = nullptr;
+      // top-level windows are not children of qApp, so search all widgets
+      for (auto * w : QApplication::allWidgets()) {
+        auto * tb = qobject_cast<QToolBar *>(w);
+        if (tb != nullptr && tb->objectName() == "Tools") {
+          tools = tb;
+        }
+      }
+      if (tools == nullptr) {
+        RCLCPP_WARN(logger, "TouchTopDown: toolbar 'Tools' not found, toolbar style unchanged");
+        return;
+      }
+      tools->setToolButtonStyle(Qt::ToolButtonIconOnly);
+      for (auto * a : tools->actions()) {
+        auto * btn = qobject_cast<QToolButton *>(tools->widgetForAction(a));
+        if (btn != nullptr && !a->text().isEmpty()) {
+          btn->setToolTip(a->text());
+        }
+      }
+      // check after the layout has been redone
+      QTimer::singleShot(500, tools, [logger, tools]() {
+          QToolButton * ext = tools->findChild<QToolButton *>("qt_toolbar_ext_button");
+          const bool overflow = ext != nullptr && ext->isVisible();
+          QStringList shown;
+          for (auto * a : tools->actions()) {
+            auto * btn = qobject_cast<QToolButton *>(tools->widgetForAction(a));
+            if (btn != nullptr && btn->isVisible() && !a->text().isEmpty()) {
+              shown << a->text();
+            }
+          }
+          RCLCPP_INFO(
+            logger,
+            "TouchTopDown: toolbar icons only, toolbar %dx%d, overflow '>>' button %s, visible "
+            "tool buttons: %s",
+            tools->width(), tools->height(), overflow ? "visible" : "hidden",
+            shown.join(", ").toStdString().c_str());
+        });
+    });
+}
+
 
 void TouchTopDownViewController::handleMouseEvent(rviz_common::ViewportMouseEvent & event)
 {
