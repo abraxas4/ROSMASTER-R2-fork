@@ -38,7 +38,7 @@ trap on_stop EXIT INT TERM
 touch /tmp/r2_serial_for_driver
 sleep 0.4
 
-(sleep 6; exec rviz2 -d "$NATIVE_WS_HOST/src/yahboomcar_nav/rviz/map.rviz" >/dev/null 2>&1) &
+(sleep 6; exec rviz2 -d "$SCRIPT_DIR/rviz/mapping.rviz" >/dev/null 2>&1) &                   
 
 ros2 launch "$SCRIPT_DIR/launch/cartographer_managed.launch.py" \
   load_state_filename:="$PB" \
