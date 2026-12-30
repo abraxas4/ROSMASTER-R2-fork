@@ -86,15 +86,19 @@ class JoyTeleop(Node):
 	def user_jetson(self, joy_data):
 		#cancel nav
 		# 2026-12-13: buttons[9] (R2) no longer toggles Joy mode; deadman-hold on buttons[6] (L1).
-		# 2026-12-30: R2 is now the linear speed gear button (was left stick press buttons[13],
-		# which got pressed by accident while steering). Cycle 1/4 -> 1/2 -> 3/4 -> 1.
 		b9 = joy_data.buttons[9] == 1
 		if b9 and not getattr(self, '_b9_prev', False):
+			self.get_logger().info('buttons[9] (R2) pressed: ignored, Joy toggle removed; hold buttons[%d] (L1) for manual/stop' % self.deadman_button)
+		self._b9_prev = b9
+		# 2026-12-30: L2 (buttons[8]) is the linear speed gear button (was left stick press buttons[13],
+		# which got pressed by accident while steering). Cycle 1/4 -> 1/2 -> 3/4 -> 1.
+		b8 = joy_data.buttons[8] == 1
+		if b8 and not getattr(self, '_b8_prev', False):
 			gears = [0.25, 0.5, 0.75, 1.0]
 			i = min(range(len(gears)), key=lambda k: abs(gears[k] - self.linear_Gear))
 			self.linear_Gear = gears[(i + 1) % len(gears)]
-			self.get_logger().info('buttons[9] (R2) pressed: linear gear %.2f -> max %.3f m/s' % (self.linear_Gear, self.xspeed_limit * self.linear_Gear))
-		self._b9_prev = b9
+			self.get_logger().info('buttons[8] (L2) pressed: linear gear %.2f -> max %.3f m/s' % (self.linear_Gear, self.xspeed_limit * self.linear_Gear))
+		self._b8_prev = b8
 		#RGBLight
 		if joy_data.buttons[7] == 1:
 			RGBLight_ctrl = Int32()
@@ -115,7 +119,7 @@ class JoyTeleop(Node):
 		# 2026-12-30: left stick press (buttons[13]) no longer changes the gear; logged only.
 		pressed = len(joy_data.buttons) > 13 and joy_data.buttons[13] == 1
 		if pressed and not getattr(self, '_gear_btn_prev', False):
-			self.get_logger().info('buttons[13] (left stick press) pressed: ignored, speed gear is on buttons[9] (R2); linear gear stays %.2f' % self.linear_Gear)
+			self.get_logger().info('buttons[13] (left stick press) pressed: ignored, speed gear is on buttons[8] (L2); linear gear stays %.2f' % self.linear_Gear)
 		self._gear_btn_prev = pressed
         # angular Gear control
 		if joy_data.buttons[14] == 1:
