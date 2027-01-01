@@ -12,7 +12,10 @@ mkdir -p "$OUTDIR"
 
 PBSTREAM="${1:-}"
 
-if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
+CARTO_PATTERN="^/opt/ros/humble/lib/cartographer_ros/cartographer_node"  # anchored: plain string also matches the GUI pgrep cmdline
+CARTO_PIDS="$(pgrep -f "$CARTO_PATTERN" 2>/dev/null | tr "\n" " " || true)"
+if [[ -n "${CARTO_PIDS// /}" ]]; then
+  echo "Cartographer running (pattern ${CARTO_PATTERN}, pids: ${CARTO_PIDS}): saving current state."
   set +u
   # shellcheck source=native_ros_setup.bash
   source "$SCRIPT_DIR/native_ros_setup.bash"
@@ -32,8 +35,12 @@ if pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fai
 fi
 
 if [[ -z "$PBSTREAM" ]]; then
-  PBSTREAM="$(ls -1t "${OUTDIR}"/*.pbstream 2>/dev/null | head -1 || true)"
+  # 2027-01-02 (Claude review): Cartographer is not running and no pbstream was given.
+  # Do not fall back to the latest saved pbstream and re-register it (that changed updated_at at 02:03:06).
+  echo "Cartographer not running (pattern ${CARTO_PATTERN}, pids: none) and no pbstream argument: not saving, not registering."
+  exit 0
 fi
+echo "Cartographer not running (pattern ${CARTO_PATTERN}, pids: none); using given pbstream ${PBSTREAM}"
 
 if [[ -z "$PBSTREAM" || ! -f "$PBSTREAM" ]]; then
   echo "ERROR: no Cartographer pbstream in ${OUTDIR}"

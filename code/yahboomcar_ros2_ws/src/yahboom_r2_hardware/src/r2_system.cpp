@@ -217,6 +217,35 @@ CallbackReturn R2SystemHardware::on_deactivate(const rclcpp_lifecycle::State &)
   return CallbackReturn::SUCCESS;
 }
 
+CallbackReturn R2SystemHardware::on_shutdown(const rclcpp_lifecycle::State &)
+{
+  send_stop_on_exit("on_shutdown");
+  return CallbackReturn::SUCCESS;
+}
+
+R2SystemHardware::~R2SystemHardware()
+{
+  send_stop_on_exit("destructor");
+}
+
+// Sends the stop frame once on shutdown/destruction, while the serial port is still open.
+void R2SystemHardware::send_stop_on_exit(const char * where)
+{
+  const bool open = port_.is_open();
+  if (exit_stop_sent_ || !open) {
+    const std::string msg = std::string("R2 driver exit stop skipped at ") + where +
+      " already_sent=" + (exit_stop_sent_ ? "1" : "0") + " port_open=" + (open ? "1" : "0");
+    diag_file_log("yahboom_r2_hardware", "INFO", msg);
+    return;
+  }
+  send_stop();
+  exit_stop_sent_ = true;
+  const std::string msg = std::string("R2 driver exit stop sent at ") + where +
+    " (motion 0,0,0) port_open=1";
+  RCLCPP_INFO(logger_, "%s", msg.c_str());
+  diag_file_log("yahboom_r2_hardware", "INFO", msg);
+}
+
 void R2SystemHardware::send_stop()
 {
   port_.write_all(proto::build_motion(proto::CAR_TYPE_R2, 0.0, 0.0, 0.0));

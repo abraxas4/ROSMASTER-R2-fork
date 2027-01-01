@@ -107,7 +107,7 @@ echo "Stopping robot ROS stack..."
 # checks that a new map was registered, then stops; without this the map would be saved twice).
 if [[ "${R2_SKIP_MAP_SAVE:-0}" == "1" ]]; then
   echo "R2_SKIP_MAP_SAVE=1: map already saved by the caller, not saving again."
-elif pgrep -f "cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # -x fails: comm is truncated to 15 chars
+elif pgrep -f "^/opt/ros/humble/lib/cartographer_ros/cartographer_node" >/dev/null 2>&1; then  # anchored: plain string also matches the GUI pgrep cmdline  # -x fails: comm is truncated to 15 chars
   echo "Cartographer is running — saving map before stop..."
   bash "$SCRIPT_DIR/save_cartographer_map.sh" || echo "WARN: map save failed; continuing stop"
 fi
@@ -140,7 +140,7 @@ pkill -f 'patrol_managed.launch.py' 2>/dev/null || true
 pkill -f 'map_cartographer_launch.py' 2>/dev/null || true
 pkill -x cartographer_node 2>/dev/null || true
 pkill -x cartographer_occupancy_grid_node 2>/dev/null || true
-pkill -f 'cartographer_ros/cartographer_node' 2>/dev/null || true
+pkill -f '^/opt/ros/humble/lib/cartographer_ros/cartographer_node' 2>/dev/null || true  # anchored so the GUI pgrep is not matched
 pkill -f 'cartographer_occupancy_grid_node' 2>/dev/null || true
 pkill -f '/mapping_speed_guard.py' 2>/dev/null || true
 pkill -f '/tf_to_odom.py' 2>/dev/null || true

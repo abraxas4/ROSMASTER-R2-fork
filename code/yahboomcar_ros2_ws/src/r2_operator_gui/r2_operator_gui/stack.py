@@ -30,7 +30,7 @@ BATTERY_SHM = Path('/dev/shm/r2_battery_v')   # written by the ros2_control stac
 # pgrep -f patterns
 NAV_WRAPPER = 'scripts/start_saved_map_nav.sh'
 MAP_WRAPPERS = ('scripts/start_cartographer_continue.sh', 'scripts/start_cartographer.sh')
-CARTOGRAPHER = 'cartographer_ros/cartographer_node'
+CARTOGRAPHER = '^/opt/ros/humble/lib/cartographer_ros/cartographer_node'  # anchored: the plain string also matches this pgrep's own cmdline
 NAV2 = 'nav2_bt_navigator/bt_navigator'
 
 SAVE_OK = re.compile(r'Saved Nav2 map: (\S+)')

@@ -32,6 +32,10 @@ public:
   CallbackReturn on_cleanup(const rclcpp_lifecycle::State & previous_state) override;
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
   CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override;
+  // 2027-01-02 (Claude review): stop the motors when the driver shuts down. on_deactivate is not
+  // always reached (e.g. SIGTERM during startup), so send_stop() also runs here and in the destructor.
+  CallbackReturn on_shutdown(const rclcpp_lifecycle::State & previous_state) override;
+  ~R2SystemHardware() override;
 
   std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
   std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
@@ -53,6 +57,8 @@ private:
   };
 
   void send_stop();
+  void send_stop_on_exit(const char * where);
+  bool exit_stop_sent_{false};
   void update_states_from_report(double dt);
   void log_serial_owners(const char * when);
   void maybe_log_io_stats(bool force = false);
