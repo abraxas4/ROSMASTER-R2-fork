@@ -46,13 +46,13 @@ RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 #                      velocity_smoother/AMCL/global-scan values (params/r2_nav_overlay_std.yaml)
 #   CONTROLLER=mppi    Nav2 MPPI (Ackermann) instead of RPP (params/r2_nav_overlay_mppi.yaml)
 #   USE_CAMERA=1       Orbbec depth -> costmaps and collision_monitor
-#   CAMERA_LAYER=voxel local costmap camera layer: voxel (default, VoxelLayer) or nvblox (GPU)
+#   CAMERA_LAYER=nvblox local costmap camera layer: nvblox (default, GPU) or voxel (VoxelLayer, CPU)
 #   DRIVER=ros2_control yahboom_r2_hardware + ackermann_steering_controller + EKF instead of
 #                      Ackman_driver_R2.py (forces STD_CMD=1). STM32 firmware unchanged.
 STD_CMD="${STD_CMD:-1}"
 CONTROLLER="${CONTROLLER:-mppi}"
 USE_CAMERA="${USE_CAMERA:-1}"
-CAMERA_LAYER="${CAMERA_LAYER:-voxel}"
+CAMERA_LAYER="${CAMERA_LAYER:-nvblox}"
 DRIVER="${DRIVER:-ros2_control}"
 case "${CONTROLLER}" in rpp|mppi) ;; *) echo "오류: CONTROLLER=rpp|mppi (${CONTROLLER})" >&2; exit 1;; esac
 case "${CAMERA_LAYER}" in voxel|nvblox) ;; *) echo "오류: CAMERA_LAYER=voxel|nvblox (${CAMERA_LAYER})" >&2; exit 1;; esac
