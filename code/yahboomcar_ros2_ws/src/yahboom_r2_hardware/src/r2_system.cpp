@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <cstring>
+#include <csignal>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "rclcpp/logging.hpp"
@@ -50,6 +51,15 @@ CallbackReturn R2SystemHardware::on_init(const hardware_interface::HardwareInfo 
 {
   if (hardware_interface::SystemInterface::on_init(info) != CallbackReturn::SUCCESS) {
     return CallbackReturn::ERROR;
+  }
+  // 2027-01-02 (Claude review fdca98f): if the ros2 launch parent dies first, this process's stdout
+  // pipe has no reader; a later write then raises SIGPIPE and kills the process before shutdown.
+  {
+    const auto prev = std::signal(SIGPIPE, SIG_IGN);
+    const std::string msg = std::string("R2 driver SIGPIPE ignored in on_init: previous_handler=") +
+      (prev == SIG_IGN ? "SIG_IGN" : (prev == SIG_DFL ? "SIG_DFL" : (prev == SIG_ERR ? "SIG_ERR" : "other"))) +
+      " result=" + (prev == SIG_ERR ? "failed" : "ok");
+    diag_file_log("yahboom_r2_hardware", "INFO", msg);
   }
   const auto & p = info_.hardware_parameters;
   try {
@@ -210,9 +220,10 @@ CallbackReturn R2SystemHardware::on_activate(const rclcpp_lifecycle::State &)
 
 CallbackReturn R2SystemHardware::on_deactivate(const rclcpp_lifecycle::State &)
 {
+  // 2027-01-02 (Claude review fdca98f): send the stop frame first, before serial-holder checks and logging.
+  send_stop();
   log_serial_owners("on_deactivate");
   maybe_log_io_stats(true);
-  send_stop();
   port_.write_all(proto::build_reset_state());  // Rosmaster_Lib.reset_car_state()
   return CallbackReturn::SUCCESS;
 }

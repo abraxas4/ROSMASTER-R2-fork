@@ -40,7 +40,11 @@ if [[ -z "$PBSTREAM" ]]; then
   echo "Cartographer not running (pattern ${CARTO_PATTERN}, pids: none) and no pbstream argument: not saving, not registering."
   exit 0
 fi
-echo "Cartographer not running (pattern ${CARTO_PATTERN}, pids: none); using given pbstream ${PBSTREAM}"
+if [[ -n "${CARTO_PIDS// /}" ]]; then
+  echo "Cartographer was running (pattern ${CARTO_PATTERN}, pids: ${CARTO_PIDS}); saved and using pbstream ${PBSTREAM}"
+else
+  echo "Cartographer not running (pattern ${CARTO_PATTERN}, pids: none); using given pbstream ${PBSTREAM}"
+fi
 
 if [[ -z "$PBSTREAM" || ! -f "$PBSTREAM" ]]; then
   echo "ERROR: no Cartographer pbstream in ${OUTDIR}"

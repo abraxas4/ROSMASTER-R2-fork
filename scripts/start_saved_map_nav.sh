@@ -192,7 +192,7 @@ wait_for_lifecycle_active() {
   local elapsed=0
   local state=""
   while (( elapsed < timeout )); do
-    state="$(timeout 4 ros2 lifecycle get "${node}" 2>/dev/null \
+    state="$(timeout --foreground 4 ros2 lifecycle get "${node}" 2>/dev/null \
       | grep -Eo 'unconfigured|inactive|active|finalized' | tail -1 || true)"
     if [[ "${state}" == "active" ]]; then
       echo "  ${node}: active"
@@ -367,13 +367,22 @@ cleanup() {
   trap - EXIT INT TERM
   echo ""
   echo "저장된 맵 주행 스택을 정지합니다..."
-  if [[ -n "${BAG_SCRIPT_PID}" ]]; then
-    kill -TERM "${BAG_SCRIPT_PID}" 2>/dev/null || true
-    wait "${BAG_SCRIPT_PID}" 2>/dev/null || true
-  fi
+  # 2027-01-02 (Claude review fdca98f): stop FIRST, before waiting for the rosbag recording to close.
+  # Previously the recording was stopped and waited for here, while Nav2 and the driver stayed alive.
+  # stop_robot_stack.sh itself stops the recording (pkill record_mapping_bag.sh).
+  _cl_t0=$(date +%s.%N)
+  echo "CLEANUP $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): start; order = stop_robot_stack first, then recording kill/wait, then launch kill/wait (recording pid ${BAG_SCRIPT_PID:-none})"
   # 2027-01-02: run stop first, while the ros2 launch parent is still alive, so ros2_control_node
   # can finish its SIGINT shutdown (on_deactivate, on_shutdown) before the launch parent is killed.
   R2_STOP_FROM_CLEANUP=1 bash "$SCRIPT_DIR/stop_robot_stack.sh"
+  echo "CLEANUP $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): stop_robot_stack returned, $(awk -v a="${_cl_t0}" -v b="$(date +%s.%N)" 'BEGIN{printf "%.3f", b-a}') s after cleanup start"
+  if [[ -n "${BAG_SCRIPT_PID}" ]]; then
+    _bag_alive=$(kill -0 "${BAG_SCRIPT_PID}" 2>/dev/null && echo 1 || echo 0)
+    echo "CLEANUP $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): recording script pid ${BAG_SCRIPT_PID} alive=${_bag_alive} (1=still running, send TERM and wait)"
+    kill -TERM "${BAG_SCRIPT_PID}" 2>/dev/null || true
+    wait "${BAG_SCRIPT_PID}" 2>/dev/null || true
+    echo "CLEANUP $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): recording script ended, $(awk -v a="${_cl_t0}" -v b="$(date +%s.%N)" 'BEGIN{printf "%.3f", b-a}') s after cleanup start"
+  fi
   kill "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
   wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
 }
