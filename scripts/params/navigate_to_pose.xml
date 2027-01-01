@@ -1,13 +1,22 @@
-<!-- R2 (2026-12-07, revised 2026-12-08): Nav2 Humble standard recovery, no Spin (Ackermann).
-     Plan/follow failure (no valid path, no progress, collision ahead) -> RecoveryNode, max 2 retries:
-       1) clear local+global costmap and REPLAN from the current pose (ComputePathToPose -> {path}); if that replan succeeds the recovery
-          succeeds and RecoveryNode re-runs NavigateWithReplanning, which uses the fresh {path};
-       2) only if that replan fails: nav2_behaviors/BackUp 0.15 m @ 0.05 m/s (time_allowance 10 s) -> Wait 1 s -> retry.
-     3rd failure fails the goal. Replanning stays at 1 Hz. Note: while the replan in (1) keeps succeeding, BackUp is never run.
-     Log trail (nav2 log): "Received request to clear entirely" x2, then either "Passing new path to controller" (replan OK) or "Running backup" (replan failed). -->
+<!-- R2 (2026-12-07, revised 2026-12-08, 2026-12-17): Nav2 Humble standard recovery, no Spin (Ackermann: cannot turn in place).
+     Plan/follow failure (no valid path, no progress, collision ahead) -> RecoveryNode, max 6 retries (Nav2 default tree: 6).
+     Recoveries take turns (RoundRobin, as in the Nav2 default tree):
+       1st, 3rd, 5th failure: clear local+global costmap, wait 2 s, replan from the current pose;
+       2nd, 4th, 6th failure: back up 0.25 m @ 0.05 m/s (time_allowance 10 s), wait 1 s, replan.
+     7th failure fails the goal (about 45-60 s blocked). Replanning stays at 1 Hz.
+     2026-12-17 change (13:35 run: a person stood in front of the robot, nothing else around, and the robot did not go round):
+       - retries 2 -> 6. With "no progress" after 5 s, 2 retries gave up after 13 s (one retry was also used by a TF delay at the
+         goal start, 13:35:13.9); when the person stepped aside the goal had already failed.
+       - wait 2 s between clearing and replanning: replanning right after a clear plans on an empty costmap (through the person);
+         2 s lets lidar (10 Hz) and the costmaps (local 5 Hz, global 1 Hz) mark the obstacle again.
+       - back up on alternate failures. Before, BackUp ran only when the replan failed, and the replan always succeeded, so the
+         robot never backed up. Close to a person an Ackermann robot cannot steer round without first making room: from 13:35:35
+         MPPI only crept forward (0.075 -> 0.008 m/s, |wz| <= 0.11 rad/s) while new paths came every second.
+     Log trail (nav2 log): "Received request to clear entirely" x2 + "Running wait", or "Running backup", then
+     "Passing new path to controller". -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <RecoveryNode number_of_retries="2" name="NavigateRecovery">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0">
           <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
@@ -16,17 +25,19 @@
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
-        <Fallback name="RecoveryActions">
-          <Sequence name="ClearAndReplan">
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearWaitAndReplan">
             <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <Wait name="LetSensorsRemark" wait_duration="2"/>
             <ComputePathToPose name="ReplanAfterClear" goal="{goal}" path="{path}" planner_id="GridBased"/>
           </Sequence>
-          <Sequence name="BackUpAndWait">
-            <BackUp backup_dist="0.15" backup_speed="0.05" time_allowance="10"/>
+          <Sequence name="BackUpAndReplan">
+            <BackUp backup_dist="0.25" backup_speed="0.05" time_allowance="10"/>
             <Wait wait_duration="1"/>
+            <ComputePathToPose name="ReplanAfterBackUp" goal="{goal}" path="{path}" planner_id="GridBased"/>
           </Sequence>
-        </Fallback>
+        </RoundRobin>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>
