@@ -3,6 +3,87 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# 2027-01-02: clock starts at the stop call, before the caller log (that log's ps calls took up to 2.5 s).
+_STOP_T0=$(date +%s.%N)
+
+# 2027-01-02 (Claude review): stop the driver first so the motor-stop command below goes out early.
+# Placed before the caller log and the Cartographer save check.
+# pkill -f and fuser sometimes took 0.6-2.2 s each, and each python3 start sometimes took about 1 s
+# (measured 01:35-01:50), so one python3 process finds and stops the driver, waits for the serial
+# port (max 1.0 s) on the driver PIDs' own file descriptors, and sends the motor-stop command.
+# Same pkill lines also remain below (harmless).
+_drv_info=$(python3 - <<'PY'
+import os, signal, sys, time
+_status_fd = os.dup(1)
+os.dup2(2, 1)  # Rosmaster prints to fd 1 (also "serial Close!" at exit); status line goes to the saved stdout
+pats = ('yahboomcar_bringup/Ackman_driver', 'r2_ros2_control_stack.launch.py', 'controller_manager/ros2_control_node')
+me = os.getpid()
+drv = []
+for pid in os.listdir('/proc'):
+    if not pid.isdigit() or int(pid) == me:
+        continue
+    try:
+        cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode(errors='replace')
+    except Exception:
+        continue
+    if any(p in cmd for p in pats):
+        drv.append(int(pid))
+for pid in drv:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except Exception:
+        pass
+dev = os.path.realpath('/dev/myserial')
+start = time.time()
+free = 0
+holders = []
+while True:
+    holders = []
+    for pid in drv:
+        try:
+            fds = os.listdir(f'/proc/{pid}/fd')
+        except Exception:
+            continue
+        for fd in fds:
+            try:
+                if os.readlink(f'/proc/{pid}/fd/{fd}') == dev:
+                    holders.append(pid)
+                    break
+            except Exception:
+                pass
+    if not holders:
+        free = 1
+        break
+    if time.time() - start >= 1.0:
+        break
+    time.sleep(0.02)
+waited = time.time() - start
+rc = 0
+try:
+    import sys
+    sys.stdout = sys.stderr  # library prints "Rosmaster Serial Opened!"; keep stdout for the status line
+    from Rosmaster_Lib import Rosmaster
+    car = Rosmaster()
+    time.sleep(0.2)
+    for _ in range(5):
+        car.set_beep(0)
+    car.set_car_motion(0, 0, 0)
+    car.reset_car_state()
+    time.sleep(0.1)
+    car.set_beep(0)
+except Exception as e:
+    rc = 1
+    print(f'motor stop error: {e!r}', file=__import__('sys').stderr)
+os.write(_status_fd, (f'{dev}|{free}|{waited:.3f}|{len(drv)}|{",".join(map(str, drv)) or "-"}|{",".join(map(str, holders)) or "-"}|{rc}' + "\n").encode())
+PY
+)
+_drv_info="$(printf '%s\n' "${_drv_info}" | awk -F"|" "NF>=7{line=\$0} END{print line}")"
+IFS="|" read -r _serial_dev _serial_free _serial_wait _drv_n _drv_pids _serial_holders _motor_rc <<< "${_drv_info:-/dev/myserial|0|0.000|0|-|-|1}"
+echo "  드라이버 정지: pids=${_drv_pids} (count=${_drv_n}); 시리얼 ${_serial_dev} 해제 대기: free=${_serial_free} (1=해제됨, 0=1.0s 뒤에도 사용 중), waited=${_serial_wait}s (limit 1.0s), holders=${_serial_holders}"
+echo "MOTOR STOP SENT $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): $(awk -v a="${_STOP_T0}" -v b="$(date +%s.%N)" 'BEGIN{printf "%.3f", b-a}') s after stop_robot_stack call (limit 2.0 s), rc=${_motor_rc}, serial_free=${_serial_free}"
+
+
+
 # 2026-12-09: one line per call (who stopped the stack): KST time, parent and grandparent.
 _stop_call_log() {
   local d="${NAV_LOG_DIR:-${HOME}/r2_exports/nav_logs}"
@@ -17,6 +98,7 @@ _stop_call_log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S.%3N %Z') stop_robot_stack called: parent[$(_proc "${pp}")] grandparent[$(_proc "${gp}")]" \
     >> "$d/stop_calls.log" 2>/dev/null || true
 }
+
 _stop_call_log
 
 echo "Stopping robot ROS stack..."
@@ -72,8 +154,10 @@ pkill -f '/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor' 2>/dev/n
 pkill -f '/opt/ros/humble/lib/twist_mux/twist_mux' 2>/dev/null || true
 pkill -f 'r2_ros2_control_stack.launch.py' 2>/dev/null || true
 pkill -f 'r2_bringup.launch.py' 2>/dev/null || true
+
 pkill -f 'controller_manager/spawner' 2>/dev/null || true
 pkill -f 'controller_manager/ros2_control_node' 2>/dev/null || true
+
 pkill -f 'r2_camera.launch.py' 2>/dev/null || true
 pkill -f 'r2_nvblox.launch.py' 2>/dev/null || true
 pkill -x nvblox_node 2>/dev/null || true
@@ -156,6 +240,13 @@ pkill -f '/scripts/nvblox_health_log.py' 2>/dev/null || true
 # initial-pose waiter "python3 -", RViz with the nav config). nav_progress_if_log, nav_collision_if_log,
 # slip_stop_node and cmd_limit_watch are killed by the lines above.
 # Ancestors of this script are never killed (start_saved_map_nav.sh runs this from its EXIT trap).
+# 2027-01-02 (Claude review): when start_saved_map_nav.sh cleanup calls this stop, do not look for and
+# kill start scripts: the old start script's cleanup could otherwise kill a newly started one.
+_skip_start_kill=0
+if [[ "${R2_STOP_FROM_CLEANUP:-0}" == "1" ]]; then
+  _skip_start_kill=1
+  echo "  R2_STOP_FROM_CLEANUP=1: 시작 스크립트 찾기·종료(pgrep, PID 파일) 건너뜀"
+fi
 _anc=" $$ "
 _p="${PPID}"
 while [[ -n "${_p}" && "${_p}" != "0" && "${_p}" != "1" ]]; do
@@ -164,6 +255,7 @@ while [[ -n "${_p}" && "${_p}" != "0" && "${_p}" != "1" ]]; do
 done
 _is_anc() { [[ "${_anc}" == *" $1 "* ]]; }
 pkill -f 'rviz2 -d /home/jetson/ROSMASTER-R2-fork/scripts/rviz/nav_saved_map.rviz' 2>/dev/null || true
+if [[ "${_skip_start_kill}" != "1" ]]; then
 for _spid in $(pgrep -f '/scripts/start_saved_map_nav.sh' 2>/dev/null); do
   _is_anc "${_spid}" && continue
   # The initial-pose waiter is a foreground "python3 -" child; bash runs its EXIT trap only after it ends.
@@ -214,20 +306,9 @@ if [[ -f "${_start_pid_file}" ]]; then
   fi
   rm -f "${_start_pid_file}"
 fi
+fi
 
-# Stop motors and silence board beeper.
-python3 - <<'PY' 2>/dev/null || true
-import time
-from Rosmaster_Lib import Rosmaster
-car = Rosmaster()
-time.sleep(0.2)
-for _ in range(5):
-    car.set_beep(0)
-car.set_car_motion(0, 0, 0)
-car.reset_car_state()
-time.sleep(0.1)
-car.set_beep(0)
-PY
+# Motor stop moved above (2027-01-02): sent right after the driver is stopped and the serial is free.
 
 rm -f /tmp/r2_serial_for_driver /tmp/r2_halt
 : > /tmp/r2_status.txt 2>/dev/null || true

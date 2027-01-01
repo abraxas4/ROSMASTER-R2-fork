@@ -102,6 +102,8 @@ class NvbloxHealthNode(Node):
         self.slice_times = collections.deque()
         self.last_depth_mono = None
         self.last_slice_mono = None
+        self.first_nonempty_slice_mono = None
+        self.empty_slice_count = 0
         self.last_slice_shape = (0, 0)
         self.last_slice_occ = 0
         self.last_depth_enc = '-'
@@ -200,6 +202,12 @@ class NvbloxHealthNode(Node):
             self._write(f'NVBLOX HEALTH PARSE ERROR {kst_now()}: slice raw parse failed: {e}', to_screen=True)
             return
         self.last_slice_shape = (w, h)
+        # 2027-01-02 (Claude review): an empty slice (grid 0x0) does not end STARTING.
+        if w > 0 and h > 0:
+            if self.first_nonempty_slice_mono is None:
+                self.first_nonempty_slice_mono = self.last_slice_mono
+        else:
+            self.empty_slice_count += 1
         if data.size:
             self.last_slice_occ = int(np.count_nonzero((data != unk) & (data <= 0.0)))
         else:
@@ -254,15 +262,15 @@ class NvbloxHealthNode(Node):
             reasons.append('depth stopped/low: marks of the last camera view do not decay '
                            '(exclude_last_view_from_decay=true)')
 
-        if self.last_slice_mono is None:
+        if self.first_nonempty_slice_mono is None:
             if uptime >= self.startup_grace_s:
                 new = 'STALE'
-                line = (f'NVBLOX STALE {kst_now()}: no slice received, uptime={uptime:.2f}s '
-                        f'(startup_grace={self.startup_grace_s:.1f}s); {vals}')
+                line = (f'NVBLOX STALE {kst_now()}: no slice with cells received, uptime={uptime:.2f}s '
+                        f'(startup_grace={self.startup_grace_s:.1f}s), empty_slices={self.empty_slice_count}; {vals}')
             else:
                 new = 'STARTING'
-                line = (f'NVBLOX STARTING {kst_now()}: waiting for first slice, uptime={uptime:.2f}s '
-                        f'(startup_grace={self.startup_grace_s:.1f}s); {vals}')
+                line = (f'NVBLOX STARTING {kst_now()}: waiting for first slice with cells, uptime={uptime:.2f}s '
+                        f'(startup_grace={self.startup_grace_s:.1f}s), empty_slices={self.empty_slice_count}; {vals}')
         elif slice_age >= self.slice_stale_s:
             new = 'STALE'
             line = (f'NVBLOX STALE {kst_now()}: last_slice_age={slice_age:.2f}s '

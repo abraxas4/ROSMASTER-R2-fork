@@ -363,6 +363,8 @@ RVIZ_PID=""
 CMD_CHAIN_PID=""
 
 cleanup() {
+  # 2027-01-02 (Claude review): clear traps so cleanup runs once (EXIT after INT/TERM ran it twice).
+  trap - EXIT INT TERM
   echo ""
   echo "저장된 맵 주행 스택을 정지합니다..."
   if [[ -n "${BAG_SCRIPT_PID}" ]]; then
@@ -371,7 +373,7 @@ cleanup() {
   fi
   kill "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
   wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
-  bash "$SCRIPT_DIR/stop_robot_stack.sh"
+  R2_STOP_FROM_CLEANUP=1 bash "$SCRIPT_DIR/stop_robot_stack.sh"
 }
 trap cleanup EXIT
 # 2027-01-02: on SIGINT/SIGTERM run cleanup and then exit. With "trap cleanup INT TERM" bash
