@@ -371,9 +371,11 @@ cleanup() {
     kill -TERM "${BAG_SCRIPT_PID}" 2>/dev/null || true
     wait "${BAG_SCRIPT_PID}" 2>/dev/null || true
   fi
+  # 2027-01-02: run stop first, while the ros2 launch parent is still alive, so ros2_control_node
+  # can finish its SIGINT shutdown (on_deactivate, on_shutdown) before the launch parent is killed.
+  R2_STOP_FROM_CLEANUP=1 bash "$SCRIPT_DIR/stop_robot_stack.sh"
   kill "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
   wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
-  R2_STOP_FROM_CLEANUP=1 bash "$SCRIPT_DIR/stop_robot_stack.sh"
 }
 trap cleanup EXIT
 # 2027-01-02: on SIGINT/SIGTERM run cleanup and then exit. With "trap cleanup INT TERM" bash

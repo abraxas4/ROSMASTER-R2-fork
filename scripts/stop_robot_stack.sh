@@ -28,7 +28,38 @@ for pid in os.listdir('/proc'):
         continue
     if any(p in cmd for p in pats):
         drv.append(int(pid))
+# 2027-01-02: SIGTERM to the ros2 launch parent kills it at once (it ignores SIGINT because the
+# start script runs it in the background, and it installs no SIGTERM handler). Its stdout pipe then
+# has no reader, and ros2_control_node dies of SIGPIPE during its own shutdown, before on_shutdown.
+# So send SIGINT to ros2_control_node only, while the launch parent is still alive, and wait for it
+# to exit (max 2.0 s) before anything else is signalled.
+nodes = []
 for pid in drv:
+    try:
+        cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode(errors='replace')
+    except Exception:
+        cmd = ''
+    if 'controller_manager/ros2_control_node' in cmd:
+        nodes.append(pid)
+for pid in nodes:
+    try:
+        os.kill(pid, signal.SIGINT)
+    except Exception:
+        pass
+exit_start = time.time()
+node_exited = 0
+while True:
+    alive = [pid for pid in nodes if os.path.exists(f'/proc/{pid}')]
+    if not alive:
+        node_exited = 1
+        break
+    if time.time() - exit_start >= 2.0:
+        break
+    time.sleep(0.02)
+exit_wait = time.time() - exit_start
+for pid in drv:
+    if pid in nodes and node_exited:
+        continue
     try:
         os.kill(pid, signal.SIGTERM)
     except Exception:
@@ -74,12 +105,12 @@ try:
 except Exception as e:
     rc = 1
     print(f'motor stop error: {e!r}', file=__import__('sys').stderr)
-os.write(_status_fd, (f'{dev}|{free}|{waited:.3f}|{len(drv)}|{",".join(map(str, drv)) or "-"}|{",".join(map(str, holders)) or "-"}|{rc}' + "\n").encode())
+os.write(_status_fd, ('%s|%s|%.3f|%d|%s|%s|%s|%s|%s|%.3f' % (dev, free, waited, len(drv), ",".join(map(str, drv)) or "-", ",".join(map(str, holders)) or "-", rc, ",".join(map(str, nodes)) or "-", node_exited, exit_wait) + chr(10)).encode())
 PY
 )
 _drv_info="$(printf '%s\n' "${_drv_info}" | awk -F"|" "NF>=7{line=\$0} END{print line}")"
-IFS="|" read -r _serial_dev _serial_free _serial_wait _drv_n _drv_pids _serial_holders _motor_rc <<< "${_drv_info:-/dev/myserial|0|0.000|0|-|-|1}"
-echo "  드라이버 정지: pids=${_drv_pids} (count=${_drv_n}); 시리얼 ${_serial_dev} 해제 대기: free=${_serial_free} (1=해제됨, 0=1.0s 뒤에도 사용 중), waited=${_serial_wait}s (limit 1.0s), holders=${_serial_holders}"
+IFS="|" read -r _serial_dev _serial_free _serial_wait _drv_n _drv_pids _serial_holders _motor_rc _node_pids _node_exited _node_exit_wait <<< "${_drv_info:-/dev/myserial|0|0.000|0|-|-|1}"
+echo "  드라이버 정지: pids=${_drv_pids} (count=${_drv_n}); 시리얼 ${_serial_dev} 해제 대기: free=${_serial_free} (1=해제됨, 0=1.0s 뒤에도 사용 중), waited=${_serial_wait}s (limit 1.0s), holders=${_serial_holders}; ros2_control_node SIGINT pids=${_node_pids}, exited=${_node_exited} (1=exited, 0=still alive after 2.0s), exit_wait=${_node_exit_wait}s (limit 2.0s)"
 echo "MOTOR STOP SENT $(date '+%Y-%m-%d %H:%M:%S.%3N %Z'): $(awk -v a="${_STOP_T0}" -v b="$(date +%s.%N)" 'BEGIN{printf "%.3f", b-a}') s after stop_robot_stack call (limit 2.0 s), rc=${_motor_rc}, serial_free=${_serial_free}"
 
 
