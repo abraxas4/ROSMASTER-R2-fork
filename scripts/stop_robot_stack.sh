@@ -173,7 +173,47 @@ for _spid in $(pgrep -f '/scripts/start_saved_map_nav.sh' 2>/dev/null); do
     fi
   done
   kill "${_spid}" 2>/dev/null || true
+  pkill -TERM -P "${_spid}" -f topic_rate_wait.py 2>/dev/null || true
+  # 2027-01-02: wait for its EXIT trap (calls this stop script) to finish before continuing.
+  for _i in $(seq 1 450); do
+    kill -0 "${_spid}" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "${_spid}" 2>/dev/null; then
+    echo "  시작 스크립트 pid ${_spid} 가 SIGTERM 뒤 45.0s 안에 끝나지 않음"
+  fi
 done
+# 2027-01-02: also stop the start script recorded in its PID file (covers relative-path starts).
+# Only killed if that PID is still a start_saved_map_nav.sh bash process and not an ancestor of this stop.
+_start_pid_file=/tmp/r2_start_saved_map_nav.pid
+if [[ -f "${_start_pid_file}" ]]; then
+  _fp="$(tr -dc '0-9' < "${_start_pid_file}" 2>/dev/null || true)"
+  if [[ -n "${_fp}" ]] && [[ -r "/proc/${_fp}/cmdline" ]]; then
+    _fc="$(tr '\0' ' ' < "/proc/${_fp}/cmdline" 2>/dev/null)"
+    if [[ "${_fc}" == *start_saved_map_nav.sh* ]] && ! _is_anc "${_fp}"; then
+      for _c in $(pgrep -P "${_fp}" 2>/dev/null); do
+        if [[ "$(tr '\0' ' ' < "/proc/${_c}/cmdline" 2>/dev/null)" == "python3 - "* ]]; then
+          kill "${_c}" 2>/dev/null || true
+        fi
+      done
+      echo "  시작 스크립트 정지 (pid 파일 ${_start_pid_file}): pid ${_fp}, cmdline: ${_fc}"
+      kill "${_fp}" 2>/dev/null || true
+      pkill -TERM -P "${_fp}" -f topic_rate_wait.py 2>/dev/null || true
+      # Wait until it has exited, so its EXIT trap (which calls this stop script) finishes
+      # before the caller continues; otherwise that trap could stop a newly starting stack.
+      for _i in $(seq 1 450); do
+        kill -0 "${_fp}" 2>/dev/null || break
+        sleep 0.1
+      done
+      if kill -0 "${_fp}" 2>/dev/null; then
+        echo "  시작 스크립트 pid ${_fp} 가 SIGTERM 뒤 45.0s 안에 끝나지 않음"
+      fi
+    elif [[ "${_fc}" != *start_saved_map_nav.sh* ]]; then
+      echo "  pid 파일 ${_start_pid_file}: pid ${_fp} 는 start_saved_map_nav.sh 가 아님 (cmdline: ${_fc}), 건너뜀"
+    fi
+  fi
+  rm -f "${_start_pid_file}"
+fi
 
 # Stop motors and silence board beeper.
 python3 - <<'PY' 2>/dev/null || true

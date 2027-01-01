@@ -132,6 +132,13 @@ echo "=== R2 저장된 맵 클릭 주행 (자동 순찰 없음) ==="
 
 bash "$SCRIPT_DIR/stop_robot_stack.sh"
 
+# 2027-01-02: record this start script PID so stop_robot_stack.sh can stop it even when it was
+# started with a relative path (pgrep -f '/scripts/start_saved_map_nav.sh' misses "bash scripts/...").
+# Written after the stop above, which would otherwise see this file.
+START_PID_FILE=/tmp/r2_start_saved_map_nav.pid
+echo "$$" > "${START_PID_FILE}"
+echo "  시작 스크립트 pid $$ -> ${START_PID_FILE}"
+
 if [[ -z "$MAP_YAML" ]]; then
   if python3 "$SCRIPT_DIR/map_registry.py" continue >/tmp/saved_map_nav_registry.env 2>/tmp/saved_map_nav_registry.err; then
     # shellcheck disable=SC1091
@@ -366,7 +373,12 @@ cleanup() {
   wait "$LOC_PID" "$NAV_PID" "$RVIZ_PID" "$CMD_CHAIN_PID" 2>/dev/null || true
   bash "$SCRIPT_DIR/stop_robot_stack.sh"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# 2027-01-02: on SIGINT/SIGTERM run cleanup and then exit. With "trap cleanup INT TERM" bash
+# continued the script after the handler when the signal arrived during a foreground child
+# (e.g. topic_rate_wait.py), so a stopped start script kept launching nodes.
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 # Per-run Nav2 logs + read-only CPU/event diagnostics. Failure here must not
 # block navigation. Sampler and watcher do not publish or send motion commands.
