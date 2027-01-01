@@ -66,6 +66,8 @@ flowchart TD
 | `use_ekf:=false`, `use_slam:=true` | Cartographer (lidar-only lua) | Cartographer | 컨트롤러 odometry |
 | `use_ekf:=false`, `use_slam:=false` | 컨트롤러 (`enable_odom_tf`) | 없음 | 컨트롤러 odometry |
 
+저장된 맵 주행(`scripts/start_saved_map_nav.sh`, 기본 `DRIVER=ros2_control`)에서는 Cartographer를 켜지 않고, map→odom은 AMCL이 발행합니다(`scripts/params/r2_nav_saved_map.yaml`의 `tf_broadcast: true`). odom→base_footprint는 EKF입니다.
+
 - 컨트롤러 TF는 launch가 `enable_odom_tf`를 위 표대로 켜고 끕니다.
 - rgbd_odometry는 `publish_tf: false`로 TF를 내지 않고, `/vo` 토픽만 EKF에 넣습니다.
 - 기존 `base_node_R2`와 `Ackman_driver_R2`는 이 launch에서 띄우지 않습니다(같은 시리얼 포트와 TF를 쓰기 때문입니다).

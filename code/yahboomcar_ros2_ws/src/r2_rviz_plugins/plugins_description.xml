@@ -2,7 +2,7 @@
   <class name="r2_rviz_plugins/TouchTopDown"
          type="r2_rviz_plugins::TouchTopDownViewController"
          base_class_type="rviz_common::ViewController">
-    <description>Top-down orthographic map view for touch screens: one-finger drag moves the map
-      (TopDownOrtho rotates it), wheel / right-drag zoom, Ctrl + drag rotates.</description>
+    <description>Top-down orthographic map view for touch screens: one-finger drag rotates the map
+      around the view centre, following the finger (TopDownOrtho rotates it by horizontal movement), wheel / right-drag zoom, Ctrl + drag rotates.</description>
   </class>
 </library>

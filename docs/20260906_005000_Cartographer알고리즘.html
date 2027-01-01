@@ -32,10 +32,11 @@
 </style>
 </head>
 <body>
+<p style="margin:0;padding:.6rem 1.2rem;background:#fff7ed;border-bottom:2px solid #ea580c"><b>2026-09-06 기록. 현재 값은 <a href="R2_방향.md">R2_방향.md</a>.</b> 조이스틱은 지금 L1(buttons[6])을 누르고 있는 동안만 수동 조작입니다.</p>
 <header>
   <div class="wrap" style="padding:0">
     <h1>Cartographer가 이 차에서 맵을 그리는 방법</h1>
-    <p>2026-09-06 · Yahboom R2 · 라이다만 · 카메라 없음 · Google Cartographer 2D</p>
+    <p>2026-09-06 · Yahboom R2 · 라이다만 · 카메라 없음 [맵핑은 지금도 라이다만] · Google Cartographer 2D</p>
   </div>
 </header>
 <div class="wrap">
@@ -63,7 +64,7 @@
     Cartographer는 라이다 장을 지금 맵에 돌려 붙이고, 조금 전까지의 지도를 덩어리(서브맵)로 봉인한 뒤, 같은 벽에 돌아오면 그 덩어리들을 한꺼번에 당깁니다.
     <span>옆장끼리만 잇는 것이 아닙니다. 출발 벽을 다시 알아채는 루프가 기본입니다. 짧은 집 한 바퀴는 이 소프트웨어가 원래 잘 하는 거리입니다.</span>
   </p>
-  <p>센서는 그대로입니다. 라이다, 조이스틱, 차. 카메라 없음. 바뀐 것은 맵을 그리는 프로그램 하나입니다.</p>
+  <p>센서는 그대로입니다. 라이다, 조이스틱, 차. 카메라 없음 [맵핑은 지금도 라이다만]. 바뀐 것은 맵을 그리는 프로그램 하나입니다.</p>
 </section>
 
 <section id="why">
@@ -186,7 +187,7 @@
   </table>
   <div class="note">
     켜기: <code>bash ~/ROSMASTER-R2-fork/scripts/start_cartographer.sh</code><br>
-    조이스틱: 2번(MODE) 한 번, 왼쪽 스틱 절반 이상.<br>
+    조이스틱: 2번(MODE) 한 번, 왼쪽 스틱 절반 이상. [현재: L1(buttons[6])을 누르고 있는 동안만 왼쪽 스틱으로 수동 조작]<br>
     끄기: <code>bash ~/ROSMASTER-R2-fork/scripts/stop_robot_stack.sh</code><br>
     상태 저장은 켜 있는 동안 <code>/write_state</code> 서비스. 이번 파일은 <code>~/maps/cartographer/*.pbstream</code>.
   </div>
@@ -200,7 +201,7 @@
     <tr><th>단계</th><th>내용</th><th>지금</th></tr>
     <tr><td>1. 맵</td><td>저장된 pbstream을 이어서 그림</td><td>Cartographer. 끄면 yaml/pgm 저장</td></tr>
     <tr><td>2. 위치 찾기</td><td>같은 프로그램이 맵과 자세를 같이 맡음</td><td>AMCL 없음 (<code>PATROL_UPDATE_MAP=1</code>)</td></tr>
-    <tr><td>3. 길 계획·따라가기</td><td>Nav2 TEB</td><td><code>navigation_launch.py</code></td></tr>
+    <tr><td>3. 길 계획·따라가기</td><td>Nav2 TEB [현재 순찰 설정 <code>scripts/params/r2_nav.yaml</code>: SmacPlannerHybrid + Regulated Pure Pursuit. 저장 맵 주행 기본은 MPPI]</td><td><code>navigation_launch.py</code></td></tr>
     <tr><td>4. 순찰 경로</td><td>지오펜스 안 빈칸 웨이포인트</td><td>마지막 yaml 기준</td></tr>
   </table>
   <div class="ok">

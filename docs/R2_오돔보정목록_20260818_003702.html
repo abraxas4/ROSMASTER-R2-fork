@@ -30,6 +30,7 @@
 </style>
 </head>
 <body>
+<p style="margin:0;padding:.6rem 1.2rem;background:#fff7ed;border-bottom:2px solid #ea580c"><b>2026-08-18 기록 (Python 스택 Ackman_driver_R2, base_node_R2 기준). 현재 값은 <a href="R2_방향.md">R2_방향.md</a>.</b> 기본 드라이버는 지금 ros2_control(<code>yahboom_r2_hardware</code>)입니다.</p>
 <header>
   <div class="wrap" style="padding:0">
     <h1>현재 소스에 있는 보정 — 몇 개인지, 무엇이 비었는지</h1>
@@ -121,7 +122,7 @@ base_node_R2:
     <tr><td>A1</td><td>스틱 데드존</td><td>0.45</td><td><code>yahboom_joy_R2.py</code> <code>filter_data</code></td><td>|축|&lt;0.45 이면 0</td></tr>
     <tr><td>A2</td><td>전진 한도</td><td>0.18 m/s</td><td>같은 파일 <code>xspeed_limit</code></td><td>cmd.linear.x 자름</td></tr>
     <tr><td>A3</td><td>조향 한도</td><td>0.04</td><td><code>yspeed_limit</code></td><td>보드 단위. 도(°)가 아님</td></tr>
-    <tr><td>A4</td><td>선형 기어(버튼)</td><td>기본 1.0</td><td><code>linear_Gear</code></td><td>1 → 1/4 순환. 매핑 중 보통 1</td></tr>
+    <tr><td>A4</td><td>선형 기어(버튼)</td><td>기본 1.0</td><td><code>linear_Gear</code></td><td>1 → 1/4 순환. 매핑 중 보통 1 [현재: 기어 버튼은 L2(buttons[8]), 0.25 → 0.50 → 0.75 → 1.0 순환]</td></tr>
     <tr><td>A5</td><td>매핑 가드</td><td>0.18 / 0.04</td><td><code>mapping_speed_guard.py</code></td><td>2초마다 A2·A3를 다시 넣음</td></tr>
   </table>
   <p>드라이버의 <code>xlinear_limit</code> 1.0, <code>ylinear_limit</code> 1.0, <code>angular_limit</code> 1.0 은 선언만 하고 <code>cmd_vel_callback</code>에서 쓰지 않습니다.</p>

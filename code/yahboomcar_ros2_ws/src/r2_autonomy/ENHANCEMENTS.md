@@ -1,3 +1,5 @@
+2026-11-19 기록. 현재 값은 docs/R2_방향.md
+
 # R2 Autonomy Enhancements
 
 This document details the enhancements made to address specific requirements.

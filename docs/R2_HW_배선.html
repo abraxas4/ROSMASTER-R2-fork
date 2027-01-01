@@ -486,9 +486,7 @@
 <nav class="toc" style="margin-bottom:1rem;">
   <h2>문서 세트</h2>
   <ol>
-    <li><a href="R2_SLAM_아키텍처.html">SLAM 아키텍처 (상위 · 응용)</a></li>
     <li><a href="R2_HW_배선.html">HW 배선 (물리 · 보드)</a></li>
-    <li><a href="R2_ROS2_레이어_low.html">ROS2 하위 레이어 (통신 · 코드)</a></li>
   </ol>
 </nav>
 
@@ -710,7 +708,7 @@
       <tr>
         <td>STM32 보드 ↔ USB HUB · <strong>USB</strong></td>
         <td>MCU USB-시리얼 (모터 명령, IMU, 전압…)</td>
-        <td><code>Rosmaster_Lib</code> · <code>/dev/myserial</code> · <code>Ackman_driver_R2</code></td>
+        <td><code>Rosmaster_Lib</code> · <code>/dev/myserial</code> · <code>Ackman_driver_R2</code> [현재 기본 드라이버: <code>yahboom_r2_hardware</code> (ros2_control)]</td>
       </tr>
       <tr>
         <td>Camera / Lidar → USB HUB · USB</td>
