@@ -1,0 +1,24 @@
+# Overlay: USE_CAMERA=1 with CAMERA_LAYER=nvblox in start_saved_map_nav.sh.
+# Depth camera (Orbbec Astra Plus, /camera/depth/image_raw, 160x120 uint16 mm) is processed on
+# GPU by nvblox_node (scripts/launch/r2_nvblox.launch.py, scripts/params/r2_nvblox.yaml) and
+# merged into the LOCAL costmap via nvblox::nav2::NvbloxCostmapLayer (updateWithMax).
+#
+#   local : obstacle_layer (lidar /scan, 2D, from base file) + nvblox_layer (camera GPU) + inflation_layer
+#   global: lidar only (unchanged from base file; 2026-12-13 decision)
+#
+# Safety notes (Claude 2027-01-01 review):
+#   - collision_monitor keeps reading /camera/depth/points_5hz directly (Nav2 does not notice
+#     if nvblox_node dies and keeps using the last received slice).
+#   - NvbloxCostmapLayer::reset() is empty: Nav2 costmap clear recovery does NOT clear nvblox
+#     marks. Marks clear only via TSDF decay (tsdf_decay_factor=0.91 at 5 Hz, ~8 s) or fresh
+#     ray-tracing.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      plugins: ["obstacle_layer", "nvblox_layer", "inflation_layer"]
+      nvblox_layer:
+        plugin: "nvblox::nav2::NvbloxCostmapLayer"
+        enabled: True
+        nav2_costmap_global_frame: odom
+        nvblox_map_slice_topic: "/nvblox_node/static_map_slice"
+        convert_to_binary_costmap: True

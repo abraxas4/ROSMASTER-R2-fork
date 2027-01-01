@@ -75,6 +75,9 @@ pkill -f 'r2_bringup.launch.py' 2>/dev/null || true
 pkill -f 'controller_manager/spawner' 2>/dev/null || true
 pkill -f 'controller_manager/ros2_control_node' 2>/dev/null || true
 pkill -f 'r2_camera.launch.py' 2>/dev/null || true
+pkill -f 'r2_nvblox.launch.py' 2>/dev/null || true
+pkill -x nvblox_node 2>/dev/null || true
+pkill -f '/nvblox_ros/nvblox_node' 2>/dev/null || true
 pkill -f 'nav2_bringup_r2.launch.py' 2>/dev/null || true
 # 2026-12-13: point-cloud throttle (r2_bringup.launch.py / r2_camera.launch.py, use_camera). Test 15:18: after
 # SIGTERM to its 'ros2 launch' parent the throttle child kept running (orphan), so stop it here
@@ -141,11 +144,13 @@ _kill_pidfile /tmp/r2_nav_perf_sampler.pid
 _kill_pidfile /tmp/r2_nav_tegrastats.pid
 _kill_pidfile /tmp/r2_collision_if_log.pid
 _kill_pidfile /tmp/r2_lidar_watch.pid
+_kill_pidfile /tmp/r2_nvblox_health.pid
 pkill -f '/scripts/nav_event_watcher.sh' 2>/dev/null || true
 pkill -f '/scripts/nav_perf_sampler.py' 2>/dev/null || true
 pkill -f '/scripts/nav_collision_if_log.py' 2>/dev/null || true
 # 2026-12-11 (prepared): nav_progress_if_log.py was left running after stop (seen 09:27 and 09:33).
 pkill -f '/scripts/nav_progress_if_log.py' 2>/dev/null || true
+pkill -f '/scripts/nvblox_health_log.py' 2>/dev/null || true
 
 # 2026-12-12 (user approved, [pt366u]): leftovers seen after earlier stops (start script, its
 # initial-pose waiter "python3 -", RViz with the nav config). nav_progress_if_log, nav_collision_if_log,

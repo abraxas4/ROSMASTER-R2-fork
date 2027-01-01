@@ -45,14 +45,17 @@ RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 #                      driver scan gate off; slip halt via twist_mux lock /r2_halt;
 #                      velocity_smoother/AMCL/global-scan values (params/r2_nav_overlay_std.yaml)
 #   CONTROLLER=mppi    Nav2 MPPI (Ackermann) instead of RPP (params/r2_nav_overlay_mppi.yaml)
-#   USE_CAMERA=1       Orbbec depth -> costmaps (VoxelLayer) and collision_monitor
+#   USE_CAMERA=1       Orbbec depth -> costmaps and collision_monitor
+#   CAMERA_LAYER=voxel local costmap camera layer: voxel (default, VoxelLayer) or nvblox (GPU)
 #   DRIVER=ros2_control yahboom_r2_hardware + ackermann_steering_controller + EKF instead of
 #                      Ackman_driver_R2.py (forces STD_CMD=1). STM32 firmware unchanged.
 STD_CMD="${STD_CMD:-1}"
 CONTROLLER="${CONTROLLER:-mppi}"
 USE_CAMERA="${USE_CAMERA:-1}"
+CAMERA_LAYER="${CAMERA_LAYER:-voxel}"
 DRIVER="${DRIVER:-ros2_control}"
 case "${CONTROLLER}" in rpp|mppi) ;; *) echo "오류: CONTROLLER=rpp|mppi (${CONTROLLER})" >&2; exit 1;; esac
+case "${CAMERA_LAYER}" in voxel|nvblox) ;; *) echo "오류: CAMERA_LAYER=voxel|nvblox (${CAMERA_LAYER})" >&2; exit 1;; esac
 case "${DRIVER}" in python|ros2_control) ;; *) echo "오류: DRIVER=python|ros2_control (${DRIVER})" >&2; exit 1;; esac
 if [[ "${DRIVER}" == "ros2_control" && "${STD_CMD}" != "1" ]]; then
   echo "DRIVER=ros2_control: STD_CMD=1 로 켭니다 (lock /r2_halt 와 표준 Twist 조이스틱이 필요)."
@@ -437,14 +440,24 @@ setup_nav_diagnostics
 FLAGS_LOG="${NAV_LOG_DIR}/flags_${NAV_RUN_TS}.txt"
 {
   echo "run ${NAV_RUN_TS}"
-  echo "STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+  echo "STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} CAMERA_LAYER=${CAMERA_LAYER} DRIVER=${DRIVER}"
   echo "EKF params: ${EKF_DESC}"
+  if [[ "${USE_CAMERA}" == "1" && "${CAMERA_LAYER}" == "nvblox" ]]; then
+    echo "NVBLOX params: ${SCRIPT_DIR}/params/r2_nvblox.yaml"
+    echo "NOTE: NvbloxCostmapLayer::reset() is empty; Nav2 costmap clear does not clear nvblox marks (cleared by TSDF decay ~8s)."
+  fi
   echo "git $(git -C "${SCRIPT_DIR}/.." rev-parse --short HEAD 2>/dev/null || echo '?') $(git -C "${SCRIPT_DIR}/.." status --porcelain 2>/dev/null | wc -l) uncommitted"
 } > "${FLAGS_LOG}"
 OVERLAYS=()
 [[ "${STD_CMD}" == "1" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_std.yaml")
 [[ "${CONTROLLER}" == "mppi" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_mppi.yaml")
-[[ "${USE_CAMERA}" == "1" ]] && OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_camera.yaml")
+if [[ "${USE_CAMERA}" == "1" ]]; then
+  if [[ "${CAMERA_LAYER}" == "nvblox" ]]; then
+    OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_camera_nvblox.yaml")
+  else
+    OVERLAYS+=("${SCRIPT_DIR}/params/r2_nav_overlay_camera.yaml")
+  fi
+fi
 if (( ${#OVERLAYS[@]} > 0 )); then
   NAV_PARAMS="${NAV_LOG_DIR}/nav_params_${NAV_RUN_TS}.yaml"
   if ! python3 "${SCRIPT_DIR}/nav_params_overlay.py" "${BASE_NAV_PARAMS}" "${OVERLAYS[@]}" \
@@ -457,7 +470,7 @@ fi
 python3 "${SCRIPT_DIR}/limits_report.py" --nav-params "${NAV_PARAMS}" \
   --driver "${DRIVER}" --std "${STD_CMD}" >> "${FLAGS_LOG}" 2>&1 \
   || echo "WARN: limits_report.py 실패 (${FLAGS_LOG})"
-echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} CAMERA_LAYER=${CAMERA_LAYER} DRIVER=${DRIVER}"
 echo "  스위치·제한값 기록: ${FLAGS_LOG}"
 echo "  EKF 파라미터: ${EKF_DESC}"
 
@@ -541,6 +554,22 @@ if [[ "${STD_CMD}" == "1" ]]; then
   echo "/cmd_vel publisher count: ${pubs:-?} (expected 1: twist_mux)" | tee -a "${FLAGS_LOG}"
   if [[ "${pubs:-0}" != "1" ]]; then
     ros2 topic info /cmd_vel --verbose 2>/dev/null | grep -E "Node name|Topic type" | tee -a "${FLAGS_LOG}" || true
+  fi
+fi
+
+NVBLOX_PID=""
+NVBLOX_LOG=""
+NVBLOX_HEALTH_LOG=""
+if [[ "${USE_CAMERA}" == "1" && "${CAMERA_LAYER}" == "nvblox" ]]; then
+  echo "[1c/4] nvblox_node (GPU 3D 장애물 지도) + 상태 감시 노드 시작..."
+  NVBLOX_LOG="${NAV_LOG_DIR}/nvblox_${NAV_RUN_TS}.log"
+  NVBLOX_HEALTH_LOG="${NAV_LOG_DIR}/nvblox_health_${NAV_RUN_TS}.log"
+  stdbuf -oL -eL ros2 launch "$SCRIPT_DIR/launch/r2_nvblox.launch.py"     params_file:="$SCRIPT_DIR/params/r2_nvblox.yaml" > "${NVBLOX_LOG}" 2>&1 &
+  NVBLOX_PID=$!
+  echo "  nvblox 로그: ${NVBLOX_LOG} (pid ${NVBLOX_PID})"
+  if [[ -f "${SCRIPT_DIR}/nvblox_health_log.py" ]]; then
+    python3 "${SCRIPT_DIR}/nvblox_health_log.py"       --out "${NVBLOX_HEALTH_LOG}"       --events "${NAV_LOG_DIR}/events_${NAV_RUN_TS}.log"       --slice-stale-s 1.0       --pid-file /tmp/r2_nvblox_health.pid &
+    echo "  nvblox 상태 로그: ${NVBLOX_HEALTH_LOG}"
   fi
 fi
 
@@ -670,10 +699,11 @@ echo "  초기 자세는 확인했습니다."
 echo "  Navigation 2 패널 / Nav2 Goal 로 waypoint를 찍으면"
 echo "  로봇이 움직입니다."
 echo "  자동 순찰은 켜져 있지 않습니다."
-echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} DRIVER=${DRIVER}"
+echo "  스위치: STD_CMD=${STD_CMD} CONTROLLER=${CONTROLLER} USE_CAMERA=${USE_CAMERA} CAMERA_LAYER=${CAMERA_LAYER} DRIVER=${DRIVER}"
 echo "  스위치·파라미터 기록: ${FLAGS_LOG}"
 echo "  EKF 파라미터: ${EKF_DESC}"
 [[ -n "${CMD_CHAIN_PID}" ]] && echo "  명령 체인(twist_mux+collision_monitor): pid ${CMD_CHAIN_PID}, ${CMD_LOG}, 제한 로그 ${LIMIT_LOG}"
+[[ -n "${NVBLOX_PID}" ]] && echo "  nvblox(GPU): pid ${NVBLOX_PID}, ${NVBLOX_LOG}, 상태 로그 ${NVBLOX_HEALTH_LOG}"
 echo "  정지: Ctrl-C 또는"
 echo "        bash ${SCRIPT_DIR}/stop_robot_stack.sh"
 echo "=============================================="
