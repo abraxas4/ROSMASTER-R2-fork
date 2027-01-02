@@ -2,7 +2,7 @@
 
 이 폴더 안에 실제 ROS2 패키지들이 들어갑니다.
 
-> **2027-01-02 현재 R2 패키지:** `r2_bringup`, `yahboom_r2_hardware`(ros2_control 드라이버), `r2_operator_gui`(운용 앱), `r2_rviz_plugins`(RViz 보기). `r2_autonomy`는 현재 운용 스택이 아닙니다. 로봇은 Docker 없이 직접 실행하며, 런타임 워크스페이스 `~/yahboomcar_ros2_ws/yahboomcar_ws/src`에서 이 패키지들로 심볼릭 링크가 걸려 있습니다. 방향 문서는 `docs/R2_방향.md`.
+> **2027-01-02 현재 R2 패키지:** `r2_bringup`, `yahboom_r2_hardware`(ros2_control 드라이버), `r2_operator_gui`(운용 앱), `r2_rviz_plugins`(RViz 보기). `r2_autonomy`는 현재 운용 스택이 아닙니다. 로봇은 Docker 없이 직접 실행하며, 런타임 워크스페이스 `~/yahboomcar_ros2_ws/yahboomcar_ws/src`에서 이 패키지들로 심볼릭 링크가 걸려 있습니다. 방향 문서는 `docs/R2_방향.html`.
 
 ## 일반적인 구조 예시
 

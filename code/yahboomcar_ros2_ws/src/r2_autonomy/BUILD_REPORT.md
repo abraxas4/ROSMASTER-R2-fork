@@ -1,4 +1,4 @@
-2026-11-19 기록. 현재 값은 docs/R2_방향.md
+2026-11-19 기록. 현재 값은 docs/R2_방향.html
 
 # R2 Autonomy Build & Test Report
 

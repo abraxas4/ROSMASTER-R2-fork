@@ -38,7 +38,7 @@ BAG_LOG="/tmp/saved_map_nav_bag.log"
 # 2026-11-30: repo copy of yahboomcar nav.rviz with Frame Rate 1 (map check only; rviz2 used >1 core at 30 fps).
 RVIZ_CONFIG="${RVIZ_CONFIG:-$SCRIPT_DIR/rviz/nav_saved_map.rviz}"
 
-# 2026-12-08 standardisation switches (docs/R2_방향.md).
+# 2026-12-08 standardisation switches (docs/R2_방향.html).
 # 2026-12-11: defaults flipped to the standard stack (all four on). The pre-12-08 stack is
 #   STD_CMD=0 CONTROLLER=rpp USE_CAMERA=0 DRIVER=python
 #   STD_CMD=1          twist_mux + nav2_collision_monitor; one /cmd_vel publisher (twist_mux);

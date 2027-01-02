@@ -472,7 +472,7 @@ figure{margin:1rem 0 1.5rem;} figcaption ul{margin:.3rem 0;padding-left:1.2rem} 
 .m{background:#d1fae5;color:#065f46}.e{background:#fef3c7;color:#92400e}.x{background:#fee2e2;color:#991b1b}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 </style></head><body>
-<p class="note" style="margin:0;padding:.6rem 1.2rem;background:#fff7ed;border-bottom:2px solid #ea580c"><b>2026-12-11 기록. 현재 값은 <a href="R2_방향.md">R2_방향.md</a>.</b> 아래 본문과 그림의 숫자는 12-11 당시 값 그대로입니다. 현재와 다른 곳에는 [현재: …]를 붙였습니다.</p>
+<p class="note" style="margin:0;padding:.6rem 1.2rem;background:#fff7ed;border-bottom:2px solid #ea580c"><b>2026-12-11 기록. 현재 값은 <a href="R2_방향.html">R2_방향.html</a>.</b> 아래 본문과 그림의 숫자는 12-11 당시 값 그대로입니다. 현재와 다른 곳에는 [현재: …]를 붙였습니다.</p>
 <header><div class="wrap" style="padding:0">
 <h1>라이다 · 차량 속도 · 오도메트리(바퀴 엔코더 + IMU)</h1>
 <div class="sub">Nav2 주행 속도를 올릴 때 오차를 묶어 두려면 어떤 HW가 변수인가 — 부품 구입 판단용</div>
@@ -708,6 +708,37 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <tr><td>12-10 11:20</td><td class="num">1.009</td><td class="num">+1.85 °/s</td></tr>
 <tr><td>12-11 07:14</td><td class="num">약 1.01~1.04</td><td class="num">정지 중 0으로 막혀 측정 불가</td></tr>
 </tbody></table>
+<h3 id="s3-3-1">3-3-1. 2026-12-11 EKF 방향(yaw) 시험 상세</h3>
+<p><b>2026-12-11 기록.</b> 현재 값은 <a href="R2_방향.html">R2_방향.html</a> / <code>R2_방향.docx</code>.</p>
+<ul>
+<li>기준 커밋: <code>2849647</code> (EKF twist rejection threshold 해제), 그 전 <code>202233f</code> (EKF 1단계: rate-only fusion)</li>
+<li>수치 출처: Claude 분석 (라이다 스캔 매칭 기준). 녹화: <code>/data/bags/mapping_20261211_071412</code> (07:14:16~07:15:22 KST)</li>
+<li>시험: 조이스틱으로 우회전 한 바퀴, 좌회전 한 바퀴 (약 60°/s, Nav2 주행보다 빠름)</li>
+<li>우회전·좌회전 수치는 위 3-3절 표에 있습니다.</li>
+</ul>
+<p><b>잘 된 것</b></p>
+<ul>
+<li>EKF <code>/odom</code> 방향이 실제 회전을 따라감. 자이로와 거의 같고, 라이다 기준과 2~3% 안.</li>
+<li>정지 중 <code>/odom</code> 방향이 흐르지 않음.</li>
+<li>방향 계산에서 바퀴 오도메트리를 뺀 판단이 맞았음: 바퀴만 쓰면 우회전을 약 20% 크게 셈.</li>
+<li>원인과 수정 확인: <code>/imu/data_raw</code> 공분산 0 + <code>twist_rejection_threshold 1.542</code> 때문에 EKF가 정상 회전 속도를 버리던 문제를, threshold 해제(기본값)로 해결.</li>
+</ul>
+<table><thead><tr><th>구간</th><th>라이다(실제)</th><th>자이로</th><th>EKF /odom</th><th>바퀴 /odom_raw</th><th>AMCL</th></tr></thead><tbody>
+<tr><td>전체</td><td class="num">−138°</td><td class="num">−151°</td><td class="num">−151°</td><td class="num">−265°</td><td class="num">−74°</td></tr>
+</tbody></table>
+<p>수정 전 (12-10 15:41, <code>202233f</code>): EKF <code>/odom</code> 우회전 −92°, 좌회전 −128° (부호 반대).</p>
+<p><b>남은 문제</b></p>
+<ul>
+<li>빠른 회전(약 60°/s) 중 AMCL이 실제와 반대쪽으로 77° 보정(끝난 뒤 지도와 평균 거리 5.6 cm). Nav2 주행 속도에서도 그런지는 미확인.</li>
+<li><code>/odom</code> 발행 10 Hz (100 ms) (설정 30 Hz (33 ms)), EKF <code>Failed to meet update rate</code> 경고.</li>
+<li>자이로 영점은 드라이버가 저속에서 z를 0으로 만들어 측정 불가.</li>
+</ul>
+<p><b>다음 순서 (Claude 제안, 미승인)</b></p>
+<ol>
+<li>카메라 시험 (AMCL도 실제 주행 속도로 확인)</li>
+<li>2단계: 드라이버 IMU 공분산, 정지 중 자이로 영점 측정, 가속도 부호</li>
+<li>AMCL 조정</li>
+</ol>
 <h3>3-4. 단계별 확인</h3><table><thead><tr><th>단계</th><th>할 일</th><th>확인할 것 (통과 조건)</th><th>필요 부품</th><th>상태</th></tr></thead><tbody><tr><td>0</td><td>EKF 방향 수정 (yaw 자세 입력 제거, rejection 제거)</td><td>좌·우 한 바퀴에서 /odom 방향이 라이다 대비 2~3% 이내</td><td>없음</td><td>완료 (12-11)</td></tr><tr><td>1</td><td>MCU 보고 빈도 실측 (패킷 종류별 개수·간격)</td><td>속도·IMU 패킷이 실제로 몇 Hz인지, 값이 매번 바뀌는지</td><td>없음</td><td>완료 (12-11): 약 25 Hz (실측 24.4 Hz)</td></tr><tr><td>2</td><td>드라이버 10 Hz (100 ms) → 25 Hz (40 ms), IMU 공분산 채움, 자이로 영점 보정</td><td>/odom이 25 Hz 이상, 좌·우 한 바퀴 방향 오차, 정지 중 영점</td><td>없음</td><td>할 일 [현재: 기본 드라이버 ros2_control]</td></tr><tr><td>3</td><td>AMCL 조정, CPU 정리</td><td>빠른 회전 중 AMCL 방향이 라이다와 같은 쪽으로 따라감, EKF 주기 경고 없음</td><td>없음</td><td>할 일</td></tr><tr><td>4</td><td>깊이 카메라 켜기 (USE_CAMERA=1)</td><td>짐수레·딱풀 같은 낮은 장애물이 costmap에 찍히고 멈추거나 돌아감</td><td>없음 (보유)</td><td>할 일 [현재: 기본으로 켜짐, nvblox]</td></tr><tr><td>5</td><td>0.3 m/s 주행 시험</td><td>위치·방향·추종 오차가 기준 안</td><td>없음</td><td>할 일</td></tr><tr><td>6</td><td>0.4 → 0.5 m/s 주행 시험</td><td>같은 기준. 스캔 왜곡이 원인이면 왜곡 보정(deskew) 추가</td><td>없음 [추정]</td><td>할 일</td></tr><tr><td>7</td><td>0.6 m/s 이상</td><td>같은 기준</td><td>15~20 Hz (67~50 ms) 2D 라이다</td><td>6단계 결과로 결정</td></tr></tbody></table><h3>3-5. 필요 부품</h3><table><thead><tr><th>부품</th><th>사는 조건</th><th>살 때 확인할 사양</th><th>지금 판단</th></tr></thead><tbody><tr><td>2D 라이다 15~20 Hz (67~50 ms)</td><td>6단계에서 오차 원인이 스캔 왜곡으로 확인되거나, 0.6 m/s 이상이 목표일 때</td><td>ROS 2 드라이버, 점별 시각 정보(time_increment), 20 Hz에서의 각도 해상도, 5 V/USB, 장착 크기</td><td>보류</td></tr><tr><td>별도 IMU (USB, 100 Hz (10 ms) 이상)</td><td>2단계 후에도 자이로 영점이 실행마다 크게 바뀌거나, 1단계에서 MCU 보고가 25 Hz보다 낮게 나올 때</td><td>ROS 2 드라이버, 공분산 출력, 영점 안정도·온도 특성 공개</td><td>보류</td></tr><tr><td>바퀴 엔코더</td><td>교체 계획 없음. 보유 엔코더의 한 바퀴 틱 수를 재서 사용</td><td>—</td><td>구입 안 함</td></tr><tr><td>깊이 카메라</td><td>교체 계획 없음. 4단계에서 0.6 m 사각지대가 문제 되면 재검토</td><td>근거리(0.2 m대) 측정 가능 여부</td><td>구입 안 함</td></tr><tr><td>Jetson</td><td>3단계 후에도 CPU가 모자랄 때만</td><td>—</td><td>보류</td></tr></tbody></table><p>통과 기준(허용 오차)은 정해야 합니다(예: 위치 ±5 cm, 방향 ±3°). 구체적인 제품 모델과 가격은 아직 조사하지 않았습니다. 목표 최고 속도가 0.5 m/s 이하이면 지금 계획으로는 구입할 부품이 없습니다 [추정].</p><h3>3-6. 실측: MCU 보고 빈도</h3><table><thead><tr><th>패킷 종류</th><th>개수 (30초)</th><th>빈도</th><th>간격 평균 / 최소 / 최대 (ms)</th></tr></thead><tbody><tr><td>0x0A 속도·조향</td><td>731</td><td>24.40 Hz</td><td>41.0 / 31.6 / 60.6</td></tr><tr><td>0x0C 자세</td><td>732</td><td>24.40 Hz</td><td>41.0 / 31.4 / 61.9</td></tr><tr><td>0x0D 엔코더</td><td>731</td><td>24.39 Hz</td><td>41.0 / 31.4 / 61.8</td></tr><tr><td>0x0E IMU</td><td>732</td><td>24.39 Hz</td><td>41.0 / 31.5 / 60.8</td></tr><tr><td>0x0B IMU (MPU)</td><td>0</td><td>—</td><td>오지 않음</td></tr></tbody></table><ul><li>측정: 12-11 08:07:41~08:08:11, 정지 상태 30초, 수신만 함 (스크립트 커밋 05b9470, 결과 폴더 a006)</li><li>체크섬 오류 0, 순서는 항상 0x0E → 0x0C → 0x0D → 0x0A 한 묶음</li><li>정지 상태라 속도·엔코더 값이 바뀌지 않음 → MCU 내부 갱신 주기는 아직 미확인 (바퀴를 돌리며 재측정 필요)</li><li>간격이 31~62 ms로 흔들리는 이유는 미확인</li></ul>
 </section>
 

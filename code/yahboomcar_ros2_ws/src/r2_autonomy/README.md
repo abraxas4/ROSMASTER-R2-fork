@@ -1,6 +1,6 @@
 # R2 자율주행 레이어 (R2 Autonomy Layer)
 
-> **현재 운용 스택이 아닙니다.** 지금 저장 맵 주행은 `scripts/start_saved_map_nav.sh`, 맵핑은 Cartographer(`scripts/start_cartographer.sh`)입니다. 이 패키지는 시작 스크립트에서 실행되지 않습니다. 현재 값은 `docs/R2_방향.md`.
+> **현재 운용 스택이 아닙니다.** 지금 저장 맵 주행은 `scripts/start_saved_map_nav.sh`, 맵핑은 Cartographer(`scripts/start_cartographer.sh`)입니다. 이 패키지는 시작 스크립트에서 실행되지 않습니다. 현재 값은 `docs/R2_방향.html`.
 
 Yahboom ROSMASTER R2 로봇을 위한 완전 자율주행 패키지입니다. Ackermann 조향 방식에 최적화되어 있으며, 맵 구축, 탐색, 순찰, 재위치 추정 기능을 제공합니다.
 

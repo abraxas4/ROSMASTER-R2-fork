@@ -2,7 +2,7 @@
 
 이 문서는 **PC에서 수정하고, 로버에서는 git pull만으로 업데이트** 받는 방법을 설명합니다.
 
-> **2027-01-02 현재:** 로봇은 Docker 없이 ROS 2 Humble을 직접(native) 실행합니다(`scripts/native_ros_setup.bash`, 런타임 워크스페이스 `~/yahboomcar_ros2_ws/yahboomcar_ws`). 저장 맵 주행은 `bash scripts/start_saved_map_nav.sh --rviz` 또는 바탕화면 "R2 운용" 앱, 맵핑은 Cartographer입니다. 방향과 결정 문서는 `docs/R2_방향.md`, 스크립트 설명은 `scripts/README.md`를 보세요. 아래 Docker 설명은 예전 방식입니다.
+> **2027-01-02 현재:** 로봇은 Docker 없이 ROS 2 Humble을 직접(native) 실행합니다(`scripts/native_ros_setup.bash`, 런타임 워크스페이스 `~/yahboomcar_ros2_ws/yahboomcar_ws`). 저장 맵 주행은 `bash scripts/start_saved_map_nav.sh --rviz` 또는 바탕화면 "R2 운용" 앱, 맵핑은 Cartographer입니다. 방향과 결정 문서는 `docs/R2_방향.html`, 스크립트 설명은 `scripts/README.md`를 보세요. 아래 Docker 설명은 예전 방식입니다.
 
 ## 목표
 

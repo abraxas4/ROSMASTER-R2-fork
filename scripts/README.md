@@ -107,7 +107,7 @@ CAMERA_LAYER=voxel bash scripts/start_saved_map_nav.sh --rviz              # 카
 4. Cartographer가 돌고 있으면 맵 저장 → Nav2, nvblox, 카메라, 녹화 등 종료
 5. 시작 스크립트의 Ctrl-C는 정지를 먼저 하고, 녹화 파일이 닫히기를 기다리는 것은 그 뒤
 
-- 설명·시험 순서: `docs/R2_방향.md`
+- 설명·시험 순서: `docs/R2_방향.html`
 - 런타임 워크스페이스에 Python 노드 반영: `bash scripts/deploy_runtime_python.sh --dry-run` → 확인 후 옵션 없이
 - 실행마다 `~/r2_exports/nav_logs/flags_<시각>.txt` (스위치, 달라진 파라미터, /cmd_vel 발행자 수)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write every speed/steer/timeout/range limit of the run to the flags log (start of each run).
 
-Rule (docs/R2_방향.md): limits must be logged. The runtime side is cmd_limit_watch.py; this
+Rule (docs/R2_방향.html): limits must be logged. The runtime side is cmd_limit_watch.py; this
 file records the configured values once per run, with the file each value came from.
 Usage: limits_report.py --nav-params EFFECTIVE.yaml --driver python|ros2_control --std 0|1
 """

@@ -29,4 +29,4 @@ MCU가 `FUNC_REPORT_ENCODER`(0x0D)로 카운트를 보내면, 플러그인이 `/
 
 - `on_deactivate`에서는 맨 먼저, 그리고 `on_shutdown`과 소멸자에서 STM32에 모터 정지 명령(motion 0,0,0)을 보냅니다(`send_stop`). 종료 때 보내는 정지는 한 번만 나갑니다.
 - `on_init`에서 SIGPIPE를 무시합니다. launch 부모가 먼저 죽어 출력 파이프가 끊겨도, 드라이버가 종료 처리 중에 SIGPIPE로 죽지 않고 정지 명령을 보낼 수 있게 하기 위해서입니다.
-- 정지 스크립트 `scripts/stop_robot_stack.sh`는 `ros2_control_node`에 SIGINT를 먼저 보내고 최대 2초 기다린 뒤, 예비 모터 정지 명령을 따로 보냅니다. 자세한 순서는 `docs/R2_방향.md` 9절.
+- 정지 스크립트 `scripts/stop_robot_stack.sh`는 `ros2_control_node`에 SIGINT를 먼저 보내고 최대 2초 기다린 뒤, 예비 모터 정지 명령을 따로 보냅니다. 자세한 순서는 `docs/R2_방향.html` 9절.

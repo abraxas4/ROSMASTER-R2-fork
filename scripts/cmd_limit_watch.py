@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only log of every place the STD_CMD chain changes or blocks a velocity command.
 
-Rule (docs/R2_방향.md): every limit or rejection must leave a log line. Nav2's
+Rule (docs/R2_방향.html): every limit or rejection must leave a log line. Nav2's
 velocity_smoother and twist_mux do not log when they clip or switch, so this node compares
 each stage's input with its output and writes one line per change (at most 1 line/s per stage):
   LIMIT smoother   cmd_vel_nav      -> cmd_vel_smoothed   (speed/accel limits)
